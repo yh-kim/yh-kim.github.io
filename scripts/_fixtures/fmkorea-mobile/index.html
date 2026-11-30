@@ -1146,6 +1146,47 @@
           captureRestored && captureHiddenAgain && captureDisabled && visiblyRendered(captureNotice) &&
           captureBackground().backgroundImage.includes(IMAGE));
 
+        const originalInvenLink = 'https://m.inven.co.kr/board/webzine/2097/123#articleComment';
+        const invenDoc = await makeLayoutFrame(source, '인벤 모바일 페이지를 복사한 상세 글', `
+          <div class="bd"><div class="rd"><div class="rd_hd"><h1>펨코 글 제목</h1></div>
+            <div class="rd_body"><article><div class="xe_content" id="inven-copy">
+              <ul style="width:411.429px;border:1px solid"><li><a href="https://www.inven.co.kr/best/issue/">이슈 모음</a></li></ul>
+              <h2>오픈 이슈 갤러리</h2><div>검색·글쓰기</div>
+              <h3>모바일 상단 메뉴</h3><ul><li>내 댓글</li></ul>
+              <div style="width:411.429px;height:50px">[허용하지 않은 IFRAME: 관리자에게 문의 바랍니다.]</div>
+              <h3 style="text-indent:-9999px">본문 페이지</h3>
+              <div><h2 id="inven-title">인벤 원문 제목</h2><a id="inven-original" href="${originalInvenLink}">원문 댓글</a></div>
+              <div><p id="inven-text">글 본문</p>
+                <img id="inven-image" src="${IMAGE}" style="max-width:100%" width="800" height="450" alt="본문 이미지">
+              </div>
+            </div></article></div>
+          </div></div>`, '#inven-copy{overflow-x:scroll}');
+        const invenCopy = invenDoc.querySelector('#inven-copy');
+        const invenChrome = Array.from(invenCopy.children).slice(0, 7);
+        const invenLink = invenDoc.querySelector('#inven-original');
+        record('인벤 복사 글의 메뉴와 광고 틀을 숨겨 가로 잘림을 없애고 제목·본문·이미지·원문 링크는 표시',
+          invenChrome.every(element => !visiblyRendered(element)) && invenCopy.scrollWidth === invenCopy.clientWidth &&
+          ['#inven-title', '#inven-text', '#inven-image', '#inven-original'].every(selector =>
+            visiblyRendered(invenDoc.querySelector(selector))) && invenLink.href === originalInvenLink);
+        const guardInvenLink = url => `https://link.fmkorea.org/link.php?url=${encodeURIComponent(url)}&lnu=1`;
+        const invenNavLink = invenChrome[0].querySelector('a');
+        invenNavLink.href = guardInvenLink(invenNavLink.href);
+        invenLink.href = guardInvenLink(originalInvenLink);
+        await delay(80);
+        record('펨코가 외부 링크를 안내 주소로 바꿔도 인벤 메뉴는 숨고 원문 안내 링크는 유지',
+          invenChrome.every(element => !visiblyRendered(element)) && visiblyRendered(invenLink) &&
+          invenLink.href === guardInvenLink(originalInvenLink));
+        invenLink.setAttribute('href', 'https://example.org/post#articleComment');
+        await delay(80);
+        const differentSourceVisible = visiblyRendered(invenChrome[0]) && visiblyRendered(invenChrome[5]);
+        invenLink.setAttribute('href', guardInvenLink(originalInvenLink));
+        await delay(80);
+        const invenHiddenAgain = !visiblyRendered(invenChrome[0]);
+        const invenDisabled = detailOption(invenDoc, 'enabled', false);
+        record('인벤 원문 양식과 일치하지 않거나 전체 기능을 끄면 복사된 요소를 원래대로 표시',
+          differentSourceVisible && invenHiddenAgain && invenDisabled && visiblyRendered(invenChrome[0]) &&
+          invenCopy.scrollWidth > invenCopy.clientWidth);
+
         const mediaBody = `
           <div class="bd bd_mobile"><div class="rd" data-docsrl="501">
             <div class="rd_hd"><h1><span class="np_18px_span">미디어 있는 글</span></h1></div>

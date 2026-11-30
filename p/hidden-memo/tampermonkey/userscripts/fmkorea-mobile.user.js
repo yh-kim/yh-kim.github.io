@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM코리아 모바일 정리
 // @namespace    https://blog.pickth.com/
-// @version      1.6.44
+// @version      1.6.45
 // @description  읽은 글 7일 기록, 이미지·동영상·X 게시물 표시 설정, 홈 버튼 드래그 이동, 저장·최근 방문 메뉴, 짧은 링크 복사, 본문·댓글 진행률, 광고·상단·댓글 정리
 // @match        *://m.fmkorea.com/*
 // @match        *://www.fmkorea.com/*
@@ -22,7 +22,7 @@
   const HOST_ID = 'fm-clean-controls';
   const MAIN_URL = 'https://www.fmkorea.com/';
   const DOUBLE_TAP_MS = 400;
-  const SCRIPT_VERSION = '1.6.44';
+  const SCRIPT_VERSION = '1.6.45';
   const READ_HISTORY_KEY = 'pimi.fmkorea.read-history.v1';
   const READ_HISTORY_AGE = 7 * 24 * 60 * 60 * 1000;
   const READ_LINK_SELECTOR = '.fm_best_widget .title > a[href], .bd_m_lst > li .rt_area h3 > a[href], .bd_lst td.title a[href]';
@@ -1080,6 +1080,9 @@
       ${mobileUI} #bd_capture:has(> .rd_body > [data-fm-clean-capture-notice]) {
         background-image: none !important;
       }
+      ${mobileUI} .rd_body article .xe_content > :is([data-fm-clean-inven-separator], :has(~ [data-fm-clean-inven-separator])) {
+        display: none !important;
+      }
       ${mobileUI} {
         --fm-vote-red: #a54e59; --fm-vote-blue: #4e6b95; --fm-vote-neutral: #6b6862;
         --fm-vote-red-tint: #f9edef; --fm-vote-blue-tint: #edf2f9;
@@ -1768,6 +1771,35 @@
     if (root.previousSibling !== state.notice) root.before(state.notice);
   }
 
+  function hasCopiedInvenLink(section, matchesDestination) {
+    for (const link of section.querySelectorAll('a[href]')) {
+      try {
+        const url = new URL(link.href);
+        // 펨코가 외부 주소를 안내 링크로 바꾼 뒤에도 원문 구조를 식별합니다.
+        const destination = url.origin === 'https://link.fmkorea.org' && url.pathname === '/link.php'
+          ? new URL(url.searchParams.get('url')) : url;
+        if (destination.protocol === 'https:' && matchesDestination(destination)) return true;
+      } catch (error) { /* 잘못된 링크 주소는 건너뜁니다. */ }
+    }
+    return false;
+  }
+
+  function syncCopiedInvenChrome(root) {
+    const nav = root.firstElementChild;
+    const hasInvenNav = nav?.localName === 'ul' && hasCopiedInvenLink(nav, url =>
+      url.hostname === 'www.inven.co.kr' && url.pathname.startsWith('/best/'));
+    const sections = hasInvenNav ? Array.from(root.children) : [];
+    const separator = sections.find(section => section.matches('h3') && section.textContent.trim() === '본문 페이지');
+    const header = separator?.nextElementSibling;
+    const isCopiedPage = header?.matches('div:has(> h2)') &&
+      sections.slice(0, sections.indexOf(separator)).map(section => section.localName).join(' ') === 'ul h2 div h3 ul div' &&
+      hasCopiedInvenLink(header, url => url.hostname === 'm.inven.co.kr' &&
+        url.pathname.startsWith('/board/') && url.hash === '#articleComment');
+    const previous = root.querySelector(':scope > [data-fm-clean-inven-separator]');
+    if (previous && (!isCopiedPage || previous !== separator)) previous.removeAttribute('data-fm-clean-inven-separator');
+    if (isCopiedPage) separator.setAttribute('data-fm-clean-inven-separator', '');
+  }
+
   function syncDetailMedia() {
     syncManualVideos();
     const active = settings.enabled &&
@@ -1782,6 +1814,7 @@
       detailMedia.delete(root);
     }
     for (const root of roots) {
+      syncCopiedInvenChrome(root);
       const id = root.closest('.rd').getAttribute('data-docsrl') || compactDetailLink() || '';
       let state = detailMedia.get(root);
       if (state && state.id !== id) {
