@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM코리아 모바일 정리
 // @namespace    https://blog.pickth.com/
-// @version      1.6.48
+// @version      1.6.49
 // @description  읽은 글 7일 기록, 이미지·동영상·X 게시물 표시 설정, 홈 버튼 드래그 이동, 저장·최근 방문 메뉴, 짧은 링크 복사, 본문·댓글 진행률, 광고·상단·댓글 정리
 // @match        *://m.fmkorea.com/*
 // @match        *://www.fmkorea.com/*
@@ -22,7 +22,7 @@
   const HOST_ID = 'fm-clean-controls';
   const MAIN_URL = 'https://www.fmkorea.com/';
   const DOUBLE_TAP_MS = 400;
-  const SCRIPT_VERSION = '1.6.48';
+  const SCRIPT_VERSION = '1.6.49';
   const READ_HISTORY_KEY = 'pimi.fmkorea.read-history.v1';
   const READ_HISTORY_AGE = 7 * 24 * 60 * 60 * 1000;
   const READ_LINK_SELECTOR = '.fm_best_widget .title > a[href], .bd_m_lst > li .rt_area h3 > a[href], .bd_lst td.title a[href]';
@@ -346,6 +346,8 @@
     const detail = `${root} .rd_hd .board:has(> .top_area > .date):has(> .btm_area > .side.fr)`;
     const home = `${root} body:has(.main_recent)`;
     const widgetRow = `${root} .fm_best_widget > ul > li.li > div.li`;
+    const popularTabs = `${root} :is(.cnb_n_list_home, .cnb_n_list1.bestY, .cnb_n_list_filter)`;
+    const popularTabList = `${popularTabs} .bd_cnb > ul`;
     const commentItem = `${root}[data-fm-clean-commentactions="true"] .fdb_itm:has(> .fdb_nav)`;
     const commentNav = `${root}[data-fm-clean-commentactions="true"] .fdb_itm .fdb_nav`;
     const articleImage = `${root} body.night_mode ${BRIGHT_IMAGE_SELECTOR}`;
@@ -767,32 +769,32 @@
         color: var(--fm-clean-accent) !important; background: var(--fm-clean-soft) !important;
         border: 0 !important; border-radius: 999px !important; font-size: 11px !important;
       }
-      ${home} .cnb_n_list_home .bd_cnb {
-        padding: 3px 6px !important; border: 0 !important; background: transparent !important;
+      ${popularTabs}, ${popularTabs} > .if_lst_btn, ${popularTabs} .bd_cnb,
+      ${popularTabList}, ${popularTabList} > li {
+        background: transparent !important; border: 0 !important; box-shadow: none !important;
       }
-      ${home} .cnb_n_list_home .bd_cnb > ul {
-        display: flex; align-items: center; gap: 4px; height: 28px !important;
+      ${popularTabs} .bd_cnb { padding: 3px 6px !important; }
+      ${popularTabList} {
+        display: flex; align-items: center; gap: 4px; height: 28px !important; min-height: 28px !important;
         padding: 0 !important; overflow: visible !important;
       }
-      ${home} .cnb_n_list_home .bd_cnb > ul > li { margin: 0 !important; }
-      ${home} .cnb_n_list_home .bd_cnb > ul > li > a {
+      ${popularTabList}::after { content: none !important; }
+      ${popularTabList} > li { margin: 0 !important; }
+      ${popularTabList} > li > :is(a, button) {
         display: inline-flex !important; align-items: center; justify-content: center;
-        box-sizing: border-box !important; height: 28px !important; margin: 0 !important;
+        box-sizing: border-box !important; width: auto !important; height: 28px !important; margin: 0 !important;
         padding: 0 11px !important; font-size: 11px !important; line-height: 1 !important;
-        border-radius: 999px !important; box-shadow: none !important;
+        border: 1px solid var(--fm-clean-line) !important; border-radius: 999px !important;
+        box-shadow: none !important; text-shadow: none !important; white-space: nowrap;
         background: var(--fm-clean-raised) !important; color: var(--fm-clean-muted) !important;
-        border-color: transparent !important;
       }
-      ${home} .cnb_n_list_home .bd_cnb a[href="/best2"] {
-        color: var(--fm-clean-accent) !important; background: var(--fm-clean-soft) !important;
-      }
-      ${home} .cnb_n_list_home .bd_cnb a[href*="mid=politics"] {
-        color: var(--fm-clean-muted) !important; background: var(--fm-clean-raised) !important;
-        border-color: var(--fm-clean-line) !important;
-      }
-      ${home} .cnb_n_list_home .bd_cnb a.on {
+      ${popularTabList} > li.on > :is(a, button),
+      ${popularTabList} > li > :is(a, button):is(.on, [aria-current="page"], [aria-expanded="true"], [aria-pressed="true"]) {
         color: var(--fm-clean-accent) !important; background: var(--fm-clean-soft) !important;
         border-color: var(--fm-clean-accent) !important;
+      }
+      ${popularTabList} > li > :is(a, button):focus-visible {
+        outline: 2px solid var(--fm-clean-accent); outline-offset: 2px;
       }
       ${home} .fm_best_widget { padding: 0 !important; }
       ${home} .fm_best_widget > ul { margin: 0 !important; padding: 0 !important; }

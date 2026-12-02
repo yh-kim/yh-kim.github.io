@@ -530,6 +530,58 @@
           !visiblyRendered(homeDoc.querySelector('#static-menu')) &&
           visiblyRendered(homeDoc.querySelector('#home-article')));
 
+        const tabsDoc = await makeLayoutFrame(source, '포텐 탭 배경과 필터 버튼', `
+          <div class="bd bd_mobile"><div class="main_recent"></div>
+            <div class="cnb_n_list cnb_n_list_home"><div class="if_lst_btn"><div class="bd_cnb">
+              <ul class="bubble bg_f_f9"><li><a class="a1" href="/best">최신</a></li>
+                <li class="on"><a class="a1 on" href="/best2">화제</a></li>
+                <li><a class="a1" href="/?mid=politics">정치</a></li></ul>
+            </div></div></div>
+            <div class="cnb_n_list cnb_n_list_filter"><div class="if_lst_btn"><div class="bd_cnb">
+              <ul class="bubble bg_f_f9"><li><button id="popular-filter" type="button" aria-expanded="false" aria-controls="popular-filter-panel">필터</button></li></ul>
+              <section id="popular-filter-panel" hidden>필터 설정</section>
+            </div></div></div>
+            <div class="cnb_n_list cnb_n_list0" id="board-categories"><div class="bd_cnb">
+              <ul><li><a class="a1" href="/humor">유머</a></li></ul>
+            </div></div>
+          </div>`, `
+            .bd_mobile .cnb_n_list{background:#f9f9f9}
+            .night_mode .bd_mobile .cnb_n_list{background:#222;border-color:#777!important}
+            .cnb_n_list .if_lst_btn,.cnb_n_list .bd_cnb,.cnb_n_list .bg_f_f9>li{background:#ddd;box-shadow:0 0 3px #000}
+            .bd_cnb .bg_f_f9{background:linear-gradient(#fff,#ddd);padding:3px;list-style:none}
+            .bd_cnb .bubble::after{content:"";display:block;clear:both}
+            .bd_cnb .a1.on{box-shadow:0 0 3px #000}
+          `);
+        const tabsView = tabsDoc.defaultView;
+        const popularSections = tabsDoc.querySelectorAll('.cnb_n_list_home, .cnb_n_list_filter');
+        const cleanTabPaint = () => Array.from(popularSections).every(section =>
+          [section, ...section.querySelectorAll('.if_lst_btn, .bd_cnb, .bg_f_f9, .bg_f_f9 > li')].every(element => {
+            const style = tabsView.getComputedStyle(element);
+            return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none' &&
+              style.boxShadow === 'none' && style.borderBottomWidth === '0px';
+          }));
+        const cleanTabsLight = cleanTabPaint();
+        tabsDoc.body.classList.add('night_mode');
+        const popularButtons = Array.from(tabsDoc.querySelectorAll('.bg_f_f9 > li > :is(a, button)'));
+        record('포텐 탭의 바깥 네모 배경과 그림자가 라이트·다크에서 사라짐',
+          cleanTabsLight && cleanTabPaint() && popularButtons.every(button => {
+            const style = tabsView.getComputedStyle(button);
+            return visiblyRendered(button) && button.getBoundingClientRect().height === 28 &&
+              style.borderRadius === '999px' && style.boxShadow === 'none';
+          }) && tabsView.getComputedStyle(tabsDoc.querySelector('#board-categories')).backgroundColor === 'rgb(34, 34, 34)');
+        const popularFilter = tabsDoc.querySelector('#popular-filter');
+        const filterPanel = tabsDoc.querySelector('#popular-filter-panel');
+        const filterDefault = tabsView.getComputedStyle(popularFilter).backgroundColor;
+        popularFilter.addEventListener('click', () => {
+          filterPanel.hidden = false;
+          popularFilter.setAttribute('aria-expanded', 'true');
+        });
+        popularFilter.click();
+        record('포텐 탭의 기존 링크와 필터 클릭을 유지하고 열린 상태는 버튼 안에 표시',
+          popularButtons.slice(0, 3).map(button => button.getAttribute('href')).join(',') === '/best,/best2,/?mid=politics' &&
+          visiblyRendered(filterPanel) && filterDefault !== tabsView.getComputedStyle(popularFilter).backgroundColor &&
+          cleanTabPaint());
+
         const longPoliticalTitle = '정치 게시글의 긴 제목이 화면 폭을 넘어갈 때도 한 줄로만 표시되는지 확인하는 예시 문장입니다 '.repeat(5).trim();
         const longNormalTitle = '일반 게시글의 긴 제목은 예전처럼 여러 줄로 모두 표시되어야 합니다 '.repeat(5).trim();
         const homeTitleDoc = await makeLayoutFrame(source, '홈 정치글 한 줄 제목', `
