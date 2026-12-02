@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM코리아 모바일 정리
 // @namespace    https://blog.pickth.com/
-// @version      1.6.46
+// @version      1.6.47
 // @description  읽은 글 7일 기록, 이미지·동영상·X 게시물 표시 설정, 홈 버튼 드래그 이동, 저장·최근 방문 메뉴, 짧은 링크 복사, 본문·댓글 진행률, 광고·상단·댓글 정리
 // @match        *://m.fmkorea.com/*
 // @match        *://www.fmkorea.com/*
@@ -22,7 +22,7 @@
   const HOST_ID = 'fm-clean-controls';
   const MAIN_URL = 'https://www.fmkorea.com/';
   const DOUBLE_TAP_MS = 400;
-  const SCRIPT_VERSION = '1.6.46';
+  const SCRIPT_VERSION = '1.6.47';
   const READ_HISTORY_KEY = 'pimi.fmkorea.read-history.v1';
   const READ_HISTORY_AGE = 7 * 24 * 60 * 60 * 1000;
   const READ_LINK_SELECTOR = '.fm_best_widget .title > a[href], .bd_m_lst > li .rt_area h3 > a[href], .bd_lst td.title a[href]';
@@ -549,11 +549,17 @@
         color: var(--fm-clean-text) !important; box-shadow: none !important;
       }
       ${root} .bd_m_lst.zine > li { padding: 5px 10px !important; }
-      ${root} .bd_m_lst.zine > li.is_tmb .tmb_wrp { float: right !important; margin: 0 0 0 8px !important; }
+      ${root} .bd_m_lst.zine > li.is_tmb .tmb_wrp { float: right !important; margin: 0 0 0 12px !important; }
       ${widgetRow}:has(> a > .thumb) { padding-left: 0 !important; }
       ${widgetRow}:has(> a > .thumb):has(.pc_voted_count) { padding-left: 45px !important; }
-      ${widgetRow}:has(> a > img.thumb) { padding-right: 78px !important; min-height: 50px !important; }
+      ${widgetRow}:has(> a > img.thumb) { padding-right: 64px !important; min-height: 44px !important; }
       ${root} .fm_best_widget img.thumb { left: auto !important; right: 0 !important; top: 0 !important; }
+      ${root} .bd_m_lst.zine > li.is_tmb .tmb_wrp img { display: block; border: 0; }
+      ${root} .bd_m_lst.zine > li.is_tmb .tmb_wrp img,
+      ${root} .fm_best_widget img.thumb {
+        width: 52px !important; height: 44px !important; object-fit: cover; border-radius: 8px;
+        background: var(--fm-clean-raised) !important;
+      }
       ${root} .fm_best_widget span.thumb { display: none !important; }
       ${root} :is(.bd_lst, .bd_m_lst) > li { border-bottom: 1px solid var(--fm-clean-line) !important; }
       ${root} .bd_m_lst > li .rt_area h3 {
@@ -796,13 +802,6 @@
       }
       ${home} .fm_best_widget > ul > li.li > div.li {
         padding: 0 !important; min-height: 0 !important;
-      }
-      ${home} .fm_best_widget > ul > li.li > div.li:has(> a > img.thumb) {
-        padding-right: 64px !important; min-height: 44px !important;
-      }
-      ${home} .fm_best_widget img.thumb {
-        width: 52px !important; height: 44px !important; object-fit: cover; border-radius: 8px;
-        background: var(--fm-clean-raised) !important;
       }
       ${home} .fm_best_widget .title {
         margin: 0 0 2px !important; font-size: 13px !important; font-weight: 400 !important; line-height: 1.4 !important;
