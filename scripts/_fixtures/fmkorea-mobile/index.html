@@ -1767,12 +1767,13 @@
           visiblyRendered(whiteImage) && dimmedImmediately &&
           whiteImage.hasAttribute('data-fm-clean-bright-image') && isDimmed());
 
-        const brightDoc = await makeLayoutFrame(source, '야간 이미지 첫 프레임과 밝기 전환', `
+        const brightBody = `
           <div class="bd"><div class="rd" data-docsrl="505"><div class="rd_hd"><h1>밝기 검사</h1></div>
             <div class="rd_body"><article><div class="xe_content" id="bright-content">
               <img id="bright-white" src="${WHITE_IMAGE}" width="128" height="128" alt="흰 이미지">
               <img id="bright-dark" src="${DARK_IMAGE}" width="128" height="128" alt="어두운 이미지">
-            </div></article></div></div></div>`, '', { showMedia: true },
+            </div></article></div></div></div>`;
+        const brightDoc = await makeLayoutFrame(source, '야간 이미지 첫 프레임과 밝기 전환', brightBody, '', { showMedia: true },
           { bodyClass: 'night_mode', captureOpacity: ['bright-white', 'bright-dark'] });
         brightDoc.defaultView.frameElement.style.height = '480px';
         brightDoc.defaultView.frameElement.scrollIntoView({ block: 'center' });
@@ -1810,33 +1811,43 @@
         brightLauncher.click();
         brightLauncher.click();
         const dimmingPanel = brightLauncher.getRootNode().querySelector('.panel');
-        const dimmingCheckbox = dimmingPanel.querySelector('[data-dim-article-images]');
-        const dimmingDefault = !dimmingPanel.hidden && dimmingCheckbox.checked && opacity(brightWhite) === .64;
-        dimmingCheckbox.click();
-        const dimmingOff = !dimmingCheckbox.checked && opacity(brightWhite) === 1 && visiblyRendered(brightWhite);
+        const dimmingSwitch = dimmingPanel.querySelector('[name="dimArticleImages"]');
+        const mediaSwitch = dimmingPanel.querySelector('[name="showMedia"]');
+        const dimmingStyle = brightDoc.defaultView.getComputedStyle(dimmingSwitch);
+        const mediaSwitchStyle = brightDoc.defaultView.getComputedStyle(mediaSwitch);
+        const dimmingDefault = !dimmingPanel.hidden && dimmingSwitch.checked && opacity(brightWhite) === .64 &&
+          dimmingSwitch.getAttribute('role') === 'switch' && ['width', 'height', 'borderRadius', 'backgroundColor']
+            .every(property => dimmingStyle[property] === mediaSwitchStyle[property]);
+        dimmingSwitch.closest('label').click();
+        const dimmingOff = !dimmingSwitch.checked && opacity(brightWhite) === 1 && visiblyRendered(brightWhite);
+        const dimmingSettings = brightDoc.defaultView.__fmSettingsFixture;
+        const savedDimmingOff = dimmingSettings.value;
         brightLauncher.click();
         brightLauncher.click();
-        const dimmingMenuClosed = dimmingPanel.hidden;
         brightLauncher.click();
         brightLauncher.click();
-        const dimmingReopenedOff = !dimmingPanel.hidden && !dimmingCheckbox.checked && opacity(brightWhite) === 1;
-        dimmingCheckbox.click();
-        record('더블 탭 메뉴의 이미지 어둡게 체크박스가 이 글에서만 밝기를 바꾸고 저장하지 않음',
-          dimmingDefault && dimmingOff && dimmingMenuClosed && dimmingReopenedOff && dimmingCheckbox.checked &&
-          opacity(brightWhite) === .64 && brightDoc.defaultView.__fmSettingsFixture.writes.length === 0);
+        record('이미지 어둡게는 미디어 표시와 같은 스위치로 동작하고 선택을 저장',
+          dimmingDefault && dimmingOff && !dimmingPanel.hidden && !dimmingSwitch.checked &&
+          mediaSwitch.checked && savedDimmingOff.dimArticleImages === false && dimmingSettings.writes.length === 1);
 
-        dimmingCheckbox.click();
-        brightDoc.querySelector('.rd').setAttribute('data-docsrl', '509');
-        await delay(60);
-        const dimmingOnNewArticle = dimmingCheckbox.checked && opacity(brightWhite) === .64;
-        if (dimmingCheckbox.checked) dimmingCheckbox.click();
-        const dimmingOffBeforeReturn = !dimmingCheckbox.checked && opacity(brightWhite) === 1;
-        const articleReturn = new brightDoc.defaultView.Event('pageshow');
+        const storedDimmingDoc = await makeLayoutFrame(source, '다른 글의 저장된 밝기 설정',
+          brightBody.replace('data-docsrl="505"', 'data-docsrl="509"'), '', savedDimmingOff,
+          { bodyClass: 'night_mode', captureOpacity: ['bright-white'] });
+        const storedDimmingSwitch = detailLauncher(storedDimmingDoc).getRootNode().querySelector('[name="dimArticleImages"]');
+        const dimmingOffOnNewArticle = !storedDimmingSwitch.checked &&
+          storedDimmingDoc.defaultView.__fmInitialOpacity?.['bright-white'] === 1;
+        dimmingSwitch.click();
+        const dimmingOnSaved = dimmingSwitch.checked && opacity(brightWhite) === .64 &&
+          dimmingSettings.value.dimArticleImages === true && dimmingSettings.writes.length === 2;
+        storedDimmingDoc.defaultView.__fmSettingsFixture.value = dimmingSettings.value;
+        const storedDimmingView = storedDimmingDoc.defaultView;
+        const articleReturn = new storedDimmingView.Event('pageshow');
         Object.defineProperty(articleReturn, 'persisted', { value: true });
-        brightDoc.defaultView.dispatchEvent(articleReturn);
+        storedDimmingView.dispatchEvent(articleReturn);
         await delay(60);
-        record('새 게시글이나 뒤로가기로 돌아온 게시글은 이미지 어둡게가 다시 켜짐',
-          dimmingOnNewArticle && dimmingOffBeforeReturn && dimmingCheckbox.checked && opacity(brightWhite) === .64);
+        record('다른 게시글과 뒤로가기는 저장된 이미지 어둡게 설정을 사용',
+          dimmingOffOnNewArticle && dimmingOnSaved && storedDimmingSwitch.checked &&
+          Number(storedDimmingView.getComputedStyle(storedDimmingDoc.querySelector('#bright-white')).opacity) === .64);
 
         const lateDark = brightDoc.createElement('img');
         lateDark.id = 'bright-late';
@@ -2280,7 +2291,7 @@
           !/왼쪽|오른쪽/.test(positionControl.textContent) &&
           !/켜짐|꺼짐|켬|끔/.test(mediaControl.textContent) &&
           receivesTouch(positionSwitch) && receivesTouch(mediaControl.querySelector('input[name="showMedia"]')) &&
-          receivesTouch(detailActions.querySelector('[data-dim-article-images]')));
+          receivesTouch(detailActions.querySelector('[name="dimArticleImages"]')));
         const initialLauncherBounds = detailLauncher(tapDoc).getBoundingClientRect();
         const initialLauncherTop = initialLauncherBounds.top;
         const leftSwitchBounds = positionSwitch.getBoundingClientRect();

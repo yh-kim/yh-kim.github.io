@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM코리아 모바일 정리
 // @namespace    https://blog.pickth.com/
-// @version      1.6.50
+// @version      1.6.51
 // @description  읽은 글 7일 기록, 이미지·동영상·X 게시물 표시 설정, 홈 버튼 드래그 이동, 저장·최근 방문 메뉴, 짧은 링크 복사, 본문·댓글 진행률, 광고·상단·댓글 정리
 // @match        *://m.fmkorea.com/*
 // @match        *://www.fmkorea.com/*
@@ -22,7 +22,7 @@
   const HOST_ID = 'fm-clean-controls';
   const MAIN_URL = 'https://www.fmkorea.com/';
   const DOUBLE_TAP_MS = 400;
-  const SCRIPT_VERSION = '1.6.50';
+  const SCRIPT_VERSION = '1.6.51';
   const READ_HISTORY_KEY = 'pimi.fmkorea.read-history.v1';
   const READ_HISTORY_AGE = 7 * 24 * 60 * 60 * 1000;
   const READ_LINK_SELECTOR = '.fm_best_widget .title > a[href], .bd_m_lst > li .rt_area h3 > a[href], .bd_lst td.title a[href]';
@@ -31,7 +31,8 @@
   const BRIGHT_IMAGE_SELECTOR = '.rd_body article .xe_content img:not(table.invertl img):not([style*="filter" i], [style*="opacity" i]):not(:is(.fm_best_widget, .bd_m_lst, .bd_lst, .poll_table) img)';
   const defaults = {
     enabled: true, header: true, ads: true, icons: true, votes: true,
-    boardLabel: true, count: true, readingHeader: true, readHistory: true, showMedia: true, swipeBack: true, footer: true, commentActions: true, commentComposer: true, siteFooter: true, appearance: true, launcherRight: false
+    boardLabel: true, count: true, readingHeader: true, readHistory: true, showMedia: true, dimArticleImages: true,
+    swipeBack: true, footer: true, commentActions: true, commentComposer: true, siteFooter: true, appearance: true, launcherRight: false
   };
   const options = [
     ['enabled', '전체 기능 켜기'],
@@ -63,7 +64,6 @@
   let readHistory = null;
   let recordedReadId = null;
   let readHistoryListening = false;
-  let undimmedArticle = null;
   const detailMedia = new Map();
   const manualVideos = new Map();
   const hiddenElements = { header: new Map(), ads: new Map() };
@@ -311,8 +311,8 @@
     }
   }
 
-  function loadSettings() {
-    const result = { ...defaults };
+  function loadSettings(fallback = defaults) {
+    const result = { ...fallback };
     try {
       // GM 저장소로 m / www 주소 사이에서도 같은 설정을 사용합니다.
       const saved = GM_getValue(STORAGE_KEY, {});
@@ -351,7 +351,7 @@
     const popularTabList = `${popularTabs} .bd_cnb > ul`;
     const commentItem = `${root}[data-fm-clean-commentactions="true"] .fdb_itm:has(> .fdb_nav)`;
     const commentNav = `${root}[data-fm-clean-commentactions="true"] .fdb_itm .fdb_nav`;
-    const articleImage = `${root}:not([data-fm-clean-undimmed-article]) body.night_mode ${BRIGHT_IMAGE_SELECTOR}`;
+    const articleImage = `${root}[data-fm-clean-dimArticleImages="true"] body.night_mode ${BRIGHT_IMAGE_SELECTOR}`;
     const toast = `${root} :is(#fm_alert .fm_alert, .notice-wrap .notice-item, #notify_point)`;
     // 본문 작성자 색상·영상·인용 형식은 유지하고 다크 모드 이미지 밝기만 낮춥니다.
     return `
@@ -1363,19 +1363,8 @@
   }
 
   function brightImageModeActive() {
-    return !undimmedArticle && settings.enabled && settings.appearance && document.body?.classList.contains('night_mode') &&
+    return settings.dimArticleImages && settings.enabled && settings.appearance && document.body?.classList.contains('night_mode') &&
       document.documentElement.getAttribute('data-fm-clean-mobile') === 'true';
-  }
-
-  function articleDimmingKey() {
-    return compactDetailLink() || document.querySelector('.rd:has(.rd_hd h1)');
-  }
-
-  function syncArticleImageDimming() {
-    if (undimmedArticle && articleDimmingKey() !== undimmedArticle) undimmedArticle = null;
-    document.documentElement.toggleAttribute('data-fm-clean-undimmed-article', Boolean(undimmedArticle));
-    const checkbox = panel?.querySelector('[data-dim-article-images]');
-    if (checkbox) checkbox.checked = !undimmedArticle;
   }
 
   const MAX_BRIGHT_IMAGE_PIXELS = 4_000_000;
@@ -2831,7 +2820,6 @@
       document.querySelectorAll('.rd .rd_hd h1').forEach(syncDetailTitle);
       syncCaptureNotices();
     }
-    if (needs('layout') || needs('media')) syncArticleImageDimming();
     if (needs('media')) syncDetailMedia();
     // 숨김 처리 후 검사해 감춘 사진은 로드하지 않고, 펼친 지연 사진은 다시 등록합니다.
     if (needs('list') || needs('media')) syncListImages();
@@ -3020,7 +3008,7 @@
         }
         .position-toggle input:checked { background: var(--fm-control-soft); border-color: var(--fm-control-accent); }
         .position-toggle input:checked::before { transform: translateX(14px); background: var(--fm-control-accent); }
-        .position-toggle input:focus-visible { outline: none; }
+        .position-toggle input:focus-visible { outline: 2px solid var(--fm-control-accent); outline-offset: 2px; }
         @media (prefers-reduced-motion: reduce) { .position-toggle input::before { transition: none; } }
         .detail-actions {
           display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; flex: none;
@@ -3028,15 +3016,15 @@
         }
         .copy-area { min-width: 0; }
         .media-control, .image-dimming-control {
-          display: flex; align-items: center; justify-content: space-between; gap: 4px;
-          min-width: 0; min-height: 28px; white-space: nowrap;
-          color: var(--fm-control-muted); font-size: 10px;
+          justify-content: space-between; gap: 4px; min-width: 0; min-height: 32px;
+          padding: 3px 5px; border: 1px solid var(--fm-control-line); border-radius: 8px;
+          background: var(--fm-control-raised); color: var(--fm-control-muted); font-size: 11px;
         }
-        .image-dimming-control { grid-column: 1 / -1; cursor: pointer; }
-        .image-dimming-control input { width: 16px; height: 16px; margin: 0 3px; accent-color: var(--fm-control-accent); cursor: pointer; }
+        .image-dimming-control, .copy-area[hidden] + .media-control { grid-column: 1 / -1; }
+        :is(.media-control, .image-dimming-control):has(input:checked) { color: var(--fm-control-text); }
         .copy-link {
           display: flex; align-items: center; justify-content: center; gap: 4px;
-          width: 100%; min-height: 28px; padding: 4px 6px; border: 0; border-radius: 8px;
+          width: 100%; min-height: 32px; padding: 4px 6px; border: 0; border-radius: 8px;
           background: var(--fm-control-soft); color: var(--fm-control-accent); font-size: 11px; font-weight: 600;
         }
         .copy-link[data-copied] { background: var(--fm-control-accent); color: var(--fm-control-surface); }
@@ -3052,13 +3040,11 @@
             <button class="copy-link" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>링크 복사</button>
             <p data-copy-status role="status"></p>
           </div>
-          <div class="media-control" hidden><span>미디어 표시</span>
-            <label class="position-toggle media-toggle">
-              <input type="checkbox" role="switch" name="showMedia" aria-label="이미지·동영상·X 게시물 기본 표시">
-            </label>
-          </div>
-          <label class="image-dimming-control"><span>이 글의 밝은 이미지 어둡게</span>
-            <input type="checkbox" data-dim-article-images checked>
+          <label class="media-control position-toggle" hidden><span>미디어 표시</span>
+            <input type="checkbox" role="switch" name="showMedia" aria-label="이미지·동영상·X 게시물 기본 표시">
+          </label>
+          <label class="image-dimming-control position-toggle"><span>밝은 이미지 어둡게</span>
+            <input type="checkbox" role="switch" name="dimArticleImages">
           </label></div>
           <div class="position-control"><span>버튼 위치</span>
             <label class="position-toggle">
@@ -3090,12 +3076,6 @@
     });
     shadow.querySelector('.close').addEventListener('click', () => setPanelOpen(false));
     shadow.querySelector('.copy-link').addEventListener('click', copyDetailLink);
-    const dimArticleImages = shadow.querySelector('[data-dim-article-images]');
-    dimArticleImages.addEventListener('change', () => {
-      undimmedArticle = dimArticleImages.checked ? null : articleDimmingKey();
-      syncArticleImageDimming();
-      syncBrightImages();
-    });
     // 패널 안의 터치는 사이트의 전역 메뉴·새로고침 처리로 전파하지 않습니다.
     for (const type of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'click', 'dblclick']) {
       shadow.addEventListener(type, event => event.stopPropagation(), { passive: true });
@@ -3400,7 +3380,7 @@
   const observerOptions = {
     childList: true, subtree: true, characterData: true,
     attributes: true, attributeOldValue: true,
-    attributeFilter: ['class', 'id', 'src', 'srcset', 'data-src', 'data-srcset', 'data-original', 'data-docsrl', 'href', 'style', 'rel', 'media', 'disabled', 'hidden', 'autoplay', 'data-autoplay']
+    attributeFilter: ['class', 'id', 'src', 'srcset', 'data-src', 'data-srcset', 'data-original', 'href', 'style', 'rel', 'media', 'disabled', 'hidden', 'autoplay', 'data-autoplay']
   };
   const observer = new MutationObserver(records => {
     const sections = new Set();
@@ -3500,7 +3480,7 @@
       } else scheduleRefresh();
     });
     window.addEventListener('pageshow', event => {
-      if (event.persisted) undimmedArticle = null;
+      if (event.persisted) settings.dimArticleImages = loadSettings(settings).dimArticleImages;
       scheduleRefresh();
     });
     if (!window.IntersectionObserver) {
