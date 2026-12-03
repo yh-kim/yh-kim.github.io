@@ -1806,6 +1806,38 @@
           opacity(brightDark) === 1;
         record('어두운 이미지는 800ms ease-out 중간 밝기를 거쳐 원래 100%로 복원',
           fadePass, fadePass ? '' : brightEvidence);
+        const brightLauncher = detailLauncher(brightDoc);
+        brightLauncher.click();
+        brightLauncher.click();
+        const dimmingPanel = brightLauncher.getRootNode().querySelector('.panel');
+        const dimmingCheckbox = dimmingPanel.querySelector('[data-dim-article-images]');
+        const dimmingDefault = !dimmingPanel.hidden && dimmingCheckbox.checked && opacity(brightWhite) === .64;
+        dimmingCheckbox.click();
+        const dimmingOff = !dimmingCheckbox.checked && opacity(brightWhite) === 1 && visiblyRendered(brightWhite);
+        brightLauncher.click();
+        brightLauncher.click();
+        const dimmingMenuClosed = dimmingPanel.hidden;
+        brightLauncher.click();
+        brightLauncher.click();
+        const dimmingReopenedOff = !dimmingPanel.hidden && !dimmingCheckbox.checked && opacity(brightWhite) === 1;
+        dimmingCheckbox.click();
+        record('더블 탭 메뉴의 이미지 어둡게 체크박스가 이 글에서만 밝기를 바꾸고 저장하지 않음',
+          dimmingDefault && dimmingOff && dimmingMenuClosed && dimmingReopenedOff && dimmingCheckbox.checked &&
+          opacity(brightWhite) === .64 && brightDoc.defaultView.__fmSettingsFixture.writes.length === 0);
+
+        dimmingCheckbox.click();
+        brightDoc.querySelector('.rd').setAttribute('data-docsrl', '509');
+        await delay(60);
+        const dimmingOnNewArticle = dimmingCheckbox.checked && opacity(brightWhite) === .64;
+        if (dimmingCheckbox.checked) dimmingCheckbox.click();
+        const dimmingOffBeforeReturn = !dimmingCheckbox.checked && opacity(brightWhite) === 1;
+        const articleReturn = new brightDoc.defaultView.Event('pageshow');
+        Object.defineProperty(articleReturn, 'persisted', { value: true });
+        brightDoc.defaultView.dispatchEvent(articleReturn);
+        await delay(60);
+        record('새 게시글이나 뒤로가기로 돌아온 게시글은 이미지 어둡게가 다시 켜짐',
+          dimmingOnNewArticle && dimmingOffBeforeReturn && dimmingCheckbox.checked && opacity(brightWhite) === .64);
+
         const lateDark = brightDoc.createElement('img');
         lateDark.id = 'bright-late';
         lateDark.src = DARK_IMAGE;
@@ -2247,7 +2279,8 @@
           Number.parseFloat(positionStyle.minHeight) >= 28 &&
           !/왼쪽|오른쪽/.test(positionControl.textContent) &&
           !/켜짐|꺼짐|켬|끔/.test(mediaControl.textContent) &&
-          receivesTouch(positionSwitch) && receivesTouch(mediaControl.querySelector('input[name="showMedia"]')));
+          receivesTouch(positionSwitch) && receivesTouch(mediaControl.querySelector('input[name="showMedia"]')) &&
+          receivesTouch(detailActions.querySelector('[data-dim-article-images]')));
         const initialLauncherBounds = detailLauncher(tapDoc).getBoundingClientRect();
         const initialLauncherTop = initialLauncherBounds.top;
         const leftSwitchBounds = positionSwitch.getBoundingClientRect();

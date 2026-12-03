@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM코리아 모바일 정리
 // @namespace    https://blog.pickth.com/
-// @version      1.6.49
+// @version      1.6.50
 // @description  읽은 글 7일 기록, 이미지·동영상·X 게시물 표시 설정, 홈 버튼 드래그 이동, 저장·최근 방문 메뉴, 짧은 링크 복사, 본문·댓글 진행률, 광고·상단·댓글 정리
 // @match        *://m.fmkorea.com/*
 // @match        *://www.fmkorea.com/*
@@ -22,7 +22,7 @@
   const HOST_ID = 'fm-clean-controls';
   const MAIN_URL = 'https://www.fmkorea.com/';
   const DOUBLE_TAP_MS = 400;
-  const SCRIPT_VERSION = '1.6.49';
+  const SCRIPT_VERSION = '1.6.50';
   const READ_HISTORY_KEY = 'pimi.fmkorea.read-history.v1';
   const READ_HISTORY_AGE = 7 * 24 * 60 * 60 * 1000;
   const READ_LINK_SELECTOR = '.fm_best_widget .title > a[href], .bd_m_lst > li .rt_area h3 > a[href], .bd_lst td.title a[href]';
@@ -63,6 +63,7 @@
   let readHistory = null;
   let recordedReadId = null;
   let readHistoryListening = false;
+  let undimmedArticle = null;
   const detailMedia = new Map();
   const manualVideos = new Map();
   const hiddenElements = { header: new Map(), ads: new Map() };
@@ -350,7 +351,7 @@
     const popularTabList = `${popularTabs} .bd_cnb > ul`;
     const commentItem = `${root}[data-fm-clean-commentactions="true"] .fdb_itm:has(> .fdb_nav)`;
     const commentNav = `${root}[data-fm-clean-commentactions="true"] .fdb_itm .fdb_nav`;
-    const articleImage = `${root} body.night_mode ${BRIGHT_IMAGE_SELECTOR}`;
+    const articleImage = `${root}:not([data-fm-clean-undimmed-article]) body.night_mode ${BRIGHT_IMAGE_SELECTOR}`;
     const toast = `${root} :is(#fm_alert .fm_alert, .notice-wrap .notice-item, #notify_point)`;
     // 본문 작성자 색상·영상·인용 형식은 유지하고 다크 모드 이미지 밝기만 낮춥니다.
     return `
@@ -1362,8 +1363,19 @@
   }
 
   function brightImageModeActive() {
-    return settings.enabled && settings.appearance && document.body?.classList.contains('night_mode') &&
+    return !undimmedArticle && settings.enabled && settings.appearance && document.body?.classList.contains('night_mode') &&
       document.documentElement.getAttribute('data-fm-clean-mobile') === 'true';
+  }
+
+  function articleDimmingKey() {
+    return compactDetailLink() || document.querySelector('.rd:has(.rd_hd h1)');
+  }
+
+  function syncArticleImageDimming() {
+    if (undimmedArticle && articleDimmingKey() !== undimmedArticle) undimmedArticle = null;
+    document.documentElement.toggleAttribute('data-fm-clean-undimmed-article', Boolean(undimmedArticle));
+    const checkbox = panel?.querySelector('[data-dim-article-images]');
+    if (checkbox) checkbox.checked = !undimmedArticle;
   }
 
   const MAX_BRIGHT_IMAGE_PIXELS = 4_000_000;
@@ -2819,6 +2831,7 @@
       document.querySelectorAll('.rd .rd_hd h1').forEach(syncDetailTitle);
       syncCaptureNotices();
     }
+    if (needs('layout') || needs('media')) syncArticleImageDimming();
     if (needs('media')) syncDetailMedia();
     // 숨김 처리 후 검사해 감춘 사진은 로드하지 않고, 펼친 지연 사진은 다시 등록합니다.
     if (needs('list') || needs('media')) syncListImages();
@@ -2840,7 +2853,7 @@
     const downLabel = document.querySelector('.rd .rd_hd h1') ? '하단 글 목록(목록부터는 맨 아래)' : '맨 아래';
     launcher.title = `${settings.enabled ? '' : '화면 정리 꺼짐 · '}한 번 누르면 FM코리아 메인, 두 번 누르면 저장 메뉴 · 위로 끌면 맨 위, 아래로 끌면 ${downLabel}, 오른쪽으로 밀면 새로고침 · 상세에서 왼쪽으로 끌면 댓글`;
     launcher.setAttribute('aria-label', launcher.title);
-    for (const input of panel.querySelectorAll('input')) input.checked = settings[input.name];
+    for (const input of panel.querySelectorAll('input[name]')) input.checked = settings[input.name];
     if (!panel.hidden) syncMenuPanel();
     syncBottomSpace();
   }
@@ -3014,11 +3027,13 @@
           margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--fm-control-line);
         }
         .copy-area { min-width: 0; }
-        .media-control {
+        .media-control, .image-dimming-control {
           display: flex; align-items: center; justify-content: space-between; gap: 4px;
           min-width: 0; min-height: 28px; white-space: nowrap;
           color: var(--fm-control-muted); font-size: 10px;
         }
+        .image-dimming-control { grid-column: 1 / -1; cursor: pointer; }
+        .image-dimming-control input { width: 16px; height: 16px; margin: 0 3px; accent-color: var(--fm-control-accent); cursor: pointer; }
         .copy-link {
           display: flex; align-items: center; justify-content: center; gap: 4px;
           width: 100%; min-height: 28px; padding: 4px 6px; border: 0; border-radius: 8px;
@@ -3041,7 +3056,10 @@
             <label class="position-toggle media-toggle">
               <input type="checkbox" role="switch" name="showMedia" aria-label="이미지·동영상·X 게시물 기본 표시">
             </label>
-          </div></div>
+          </div>
+          <label class="image-dimming-control"><span>이 글의 밝은 이미지 어둡게</span>
+            <input type="checkbox" data-dim-article-images checked>
+          </label></div>
           <div class="position-control"><span>버튼 위치</span>
             <label class="position-toggle">
               <input type="checkbox" role="switch" name="launcherRight" aria-label="홈 버튼 오른쪽에 두기">
@@ -3072,6 +3090,12 @@
     });
     shadow.querySelector('.close').addEventListener('click', () => setPanelOpen(false));
     shadow.querySelector('.copy-link').addEventListener('click', copyDetailLink);
+    const dimArticleImages = shadow.querySelector('[data-dim-article-images]');
+    dimArticleImages.addEventListener('change', () => {
+      undimmedArticle = dimArticleImages.checked ? null : articleDimmingKey();
+      syncArticleImageDimming();
+      syncBrightImages();
+    });
     // 패널 안의 터치는 사이트의 전역 메뉴·새로고침 처리로 전파하지 않습니다.
     for (const type of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend', 'click', 'dblclick']) {
       shadow.addEventListener(type, event => event.stopPropagation(), { passive: true });
@@ -3376,7 +3400,7 @@
   const observerOptions = {
     childList: true, subtree: true, characterData: true,
     attributes: true, attributeOldValue: true,
-    attributeFilter: ['class', 'id', 'src', 'srcset', 'data-src', 'data-srcset', 'data-original', 'href', 'style', 'rel', 'media', 'disabled', 'hidden', 'autoplay', 'data-autoplay']
+    attributeFilter: ['class', 'id', 'src', 'srcset', 'data-src', 'data-srcset', 'data-original', 'data-docsrl', 'href', 'style', 'rel', 'media', 'disabled', 'hidden', 'autoplay', 'data-autoplay']
   };
   const observer = new MutationObserver(records => {
     const sections = new Set();
@@ -3475,7 +3499,10 @@
         refreshFrame = 0;
       } else scheduleRefresh();
     });
-    window.addEventListener('pageshow', scheduleRefresh);
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) undimmedArticle = null;
+      scheduleRefresh();
+    });
     if (!window.IntersectionObserver) {
       window.addEventListener('resize', () => scheduleRefresh(new Set(['list', 'bright'])), { passive: true });
     }
