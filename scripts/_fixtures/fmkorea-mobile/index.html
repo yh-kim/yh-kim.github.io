@@ -2268,18 +2268,20 @@
         const detailActions = menuPanel.querySelector('.detail-actions');
         const copyArea = menuPanel.querySelector('.copy-area');
         const mediaControl = menuPanel.querySelector('.media-control');
+        const dimmingControl = menuPanel.querySelector('.image-dimming-control');
         const positionBounds = positionControl?.getBoundingClientRect();
-        const copyBounds = copyArea?.getBoundingClientRect();
+        const copyBounds = copyButton.getBoundingClientRect();
         const mediaBounds = mediaControl?.getBoundingClientRect();
+        const dimmingBounds = dimmingControl?.getBoundingClientRect();
         const positionStyle = tapDoc.defaultView.getComputedStyle(positionControl);
-        record('상세 팝업은 링크 복사·미디어 표시를 같은 줄 반반 배치하고 URL 문구를 제거',
-          detailActions?.parentElement === menuPanel &&
-          copyArea?.parentElement === detailActions && mediaControl?.parentElement === detailActions &&
-          mediaControl.previousElementSibling === copyArea &&
-          copyBounds && mediaBounds && Math.abs(copyBounds.top - mediaBounds.top) < 1 &&
-          Math.abs(copyBounds.width - mediaBounds.width) <= 2 &&
-          !menuPanel.querySelector('[data-copy-url]') &&
-          mediaControl.textContent.includes('미디어 표시'));
+        record('상세 팝업은 복사 버튼을 왼쪽 두 줄에 걸치고 두 미디어 스위치를 오른쪽에 배치',
+          detailActions?.parentElement === menuPanel && copyArea?.parentElement === detailActions &&
+          mediaBounds && dimmingBounds && copyBounds.right < mediaBounds.left &&
+          Math.abs(copyBounds.top - mediaBounds.top) < 1 && Math.abs(copyBounds.bottom - dimmingBounds.bottom) < 1 &&
+          mediaBounds.left === dimmingBounds.left && mediaBounds.right === dimmingBounds.right &&
+          mediaBounds.height === dimmingBounds.height &&
+          mediaBounds.bottom < dimmingBounds.top && !menuPanel.querySelector('[data-copy-url]') &&
+          copyButton.querySelector('svg').getBoundingClientRect().bottom < copyButton.querySelector('span').getBoundingClientRect().top);
         record('낮은 상세 화면에서 압축된 위치 전환이 하단에 보이고 터치됨',
           positionControl?.parentElement === menuPanel &&
           positionControl.previousElementSibling === detailActions &&
