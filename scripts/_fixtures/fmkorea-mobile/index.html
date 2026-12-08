@@ -2266,7 +2266,6 @@
         const positionSwitch = positionControl?.querySelector('input[name="launcherRight"]');
         const positionLabel = positionControl?.querySelector('span');
         const detailActions = menuPanel.querySelector('.detail-actions');
-        const copyArea = menuPanel.querySelector('.copy-area');
         const mediaControl = menuPanel.querySelector('.media-control');
         const dimmingControl = menuPanel.querySelector('.image-dimming-control');
         const positionBounds = positionControl?.getBoundingClientRect();
@@ -2274,14 +2273,17 @@
         const mediaBounds = mediaControl?.getBoundingClientRect();
         const dimmingBounds = dimmingControl?.getBoundingClientRect();
         const positionStyle = tapDoc.defaultView.getComputedStyle(positionControl);
-        record('상세 팝업은 복사 버튼을 왼쪽 두 줄에 걸치고 두 미디어 스위치를 오른쪽에 배치',
-          detailActions?.parentElement === menuPanel && copyArea?.parentElement === detailActions &&
-          mediaBounds && dimmingBounds && copyBounds.right < mediaBounds.left &&
-          Math.abs(copyBounds.top - mediaBounds.top) < 1 && Math.abs(copyBounds.bottom - dimmingBounds.bottom) < 1 &&
-          mediaBounds.left === dimmingBounds.left && mediaBounds.right === dimmingBounds.right &&
-          mediaBounds.height === dimmingBounds.height &&
-          mediaBounds.bottom < dimmingBounds.top && !menuPanel.querySelector('[data-copy-url]') &&
-          copyButton.querySelector('svg').getBoundingClientRect().bottom < copyButton.querySelector('span').getBoundingClientRect().top);
+        const copyCentered = () => {
+          const row = positionControl.getBoundingClientRect();
+          const copy = copyButton.getBoundingClientRect();
+          return Math.abs((row.left + row.right) / 2 - (copy.left + copy.right) / 2) < 1;
+        };
+        record('상세 팝업은 미디어 스위치를 한 줄에 배치하고 복사를 위치 줄 가운데에 표시',
+          detailActions?.parentElement === menuPanel && copyButton.parentElement === positionControl &&
+          mediaBounds && dimmingBounds && mediaBounds.right < dimmingBounds.left &&
+          mediaBounds.top === dimmingBounds.top && mediaBounds.bottom === dimmingBounds.bottom &&
+          positionBounds.top >= mediaBounds.bottom && copyBounds.top >= positionBounds.top &&
+          copyCentered() && !menuPanel.querySelector('[data-copy-url]'));
         record('낮은 상세 화면에서 압축된 위치 전환이 하단에 보이고 터치됨',
           positionControl?.parentElement === menuPanel &&
           positionControl.previousElementSibling === detailActions &&
@@ -2310,7 +2312,8 @@
         const rightLabelBounds = positionLabel.getBoundingClientRect();
         record('버튼이 오른쪽일 때 왼쪽 이동 스위치는 설명 왼쪽에 있고 터치됨',
           menuHost.getAttribute('data-side') === 'right' &&
-          rightSwitchBounds.right < rightLabelBounds.left && receivesTouch(positionSwitch));
+          rightSwitchBounds.right < rightLabelBounds.left && receivesTouch(positionSwitch) &&
+          copyCentered() && receivesTouch(copyButton));
         const rightPositionWorks = menuHost.getAttribute('data-side') === 'right' &&
           rightLauncherBounds.left > initialLauncherBounds.left &&
           !menuPanel.hidden && receivesTouch(positionSwitch);
@@ -2496,7 +2499,7 @@
           longNav.scrollTop > 0 &&
           Math.abs(copyBefore.top - copyAfter.top) < 1 &&
           Math.abs(positionBefore.top - positionAfter.top) < 1 &&
-          longMediaControl?.previousElementSibling === longCopy.closest('.copy-area') &&
+          longCopy.parentElement === longPositionControl &&
           longMediaControl.parentElement === longActions &&
           longPositionControl.previousElementSibling === longActions &&
           longReceivesTouch(longPositionControl.querySelector('input[name="launcherRight"]')) &&

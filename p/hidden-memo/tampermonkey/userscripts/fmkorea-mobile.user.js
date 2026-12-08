@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM코리아 모바일 정리
 // @namespace    https://blog.pickth.com/
-// @version      1.6.52
+// @version      1.6.53
 // @description  읽은 글 7일 기록, 이미지·동영상·X 게시물 표시 설정, 홈 버튼 드래그 이동, 저장·최근 방문 메뉴, 짧은 링크 복사, 본문·댓글 진행률, 광고·상단·댓글 정리
 // @match        *://m.fmkorea.com/*
 // @match        *://www.fmkorea.com/*
@@ -22,7 +22,7 @@
   const HOST_ID = 'fm-clean-controls';
   const MAIN_URL = 'https://www.fmkorea.com/';
   const DOUBLE_TAP_MS = 400;
-  const SCRIPT_VERSION = '1.6.52';
+  const SCRIPT_VERSION = '1.6.53';
   const READ_HISTORY_KEY = 'pimi.fmkorea.read-history.v1';
   const READ_HISTORY_AGE = 7 * 24 * 60 * 60 * 1000;
   const READ_LINK_SELECTOR = '.fm_best_widget .title > a[href], .bd_m_lst > li .rt_area h3 > a[href], .bd_lst td.title a[href]';
@@ -2704,10 +2704,9 @@
       : '이 브라우저에 저장한 메뉴나 최근 방문이 없습니다.';
     notice.hidden = links.length > 0 && !useRecent;
     const url = compactDetailLink();
-    panel.querySelector('.copy-area').hidden = !url;
+    panel.querySelector('.copy-link').hidden = !url;
     const detail = Boolean(document.querySelector('.rd .rd_hd h1'));
     panel.querySelector('.detail-actions').hidden = !detail;
-    panel.querySelector('.media-control').hidden = !detail;
   }
 
   async function copyDetailLink() {
@@ -2991,11 +2990,15 @@
           outline: none;
         }
         .position-control {
-          display: flex; flex: none; align-items: center; justify-content: space-between; gap: 6px; white-space: nowrap;
+          display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+          flex: none; align-items: center; gap: 6px; white-space: nowrap;
           margin-top: 4px; padding-top: 4px; min-height: 28px; border-top: 1px solid var(--fm-control-line);
           color: var(--fm-control-muted); font-size: 10px;
         }
-        :host([data-side="right"]) .position-control { flex-direction: row-reverse; }
+        .position-control > span { grid-area: 1 / 1; justify-self: start; }
+        .position-control > .position-toggle { grid-area: 1 / 3; justify-self: end; }
+        :host([data-side="right"]) .position-control > span { grid-column: 3; justify-self: end; }
+        :host([data-side="right"]) .position-control > .position-toggle { grid-column: 1; justify-self: start; }
         .position-toggle { display: flex; align-items: center; min-height: 28px; cursor: pointer; }
         .position-toggle input {
           appearance: none; -webkit-appearance: none; position: relative; flex: none;
@@ -3011,46 +3014,44 @@
         .position-toggle input:focus-visible { outline: 2px solid var(--fm-control-accent); outline-offset: 2px; }
         @media (prefers-reduced-motion: reduce) { .position-toggle input::before { transition: none; } }
         .detail-actions {
-          display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 6px 8px; flex: none;
+          display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; flex: none;
           margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--fm-control-line);
         }
-        .copy-area { display: flex; grid-column: 1; grid-row: 1 / span 2; min-width: 0; }
         .media-control, .image-dimming-control {
-          grid-column: 2; justify-content: space-between; gap: 4px; min-width: 0; min-height: 32px;
-          padding: 3px 5px; border: 1px solid var(--fm-control-line); border-radius: 8px;
-          background: var(--fm-control-raised); color: var(--fm-control-muted); font-size: 11px; line-height: 1.2;
+          justify-content: space-between; gap: 3px; min-width: 0; min-height: 32px;
+          padding: 3px 4px; border: 1px solid var(--fm-control-line); border-radius: 8px;
+          background: var(--fm-control-raised); color: var(--fm-control-muted); font-size: 10px; line-height: 1.2;
         }
-        .copy-area[hidden] ~ :is(.media-control, .image-dimming-control) { grid-column: 1 / -1; }
         :is(.media-control, .image-dimming-control):has(input:checked) { color: var(--fm-control-text); }
         .copy-link {
-          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-          width: 100%; min-height: 32px; padding: 4px 6px; border: 0; border-radius: 8px;
+          grid-area: 1 / 2; display: flex; align-items: center; justify-content: center; gap: 4px;
+          min-height: 28px; padding: 4px 8px; border: 0; border-radius: 8px;
           background: var(--fm-control-soft); color: var(--fm-control-accent); font-size: 11px; font-weight: 600;
         }
         .copy-link[data-copied] { background: var(--fm-control-accent); color: var(--fm-control-surface); }
         p { font-size: 11px; color: var(--fm-control-muted); margin: 8px 0 0; }
-        [data-copy-status] { grid-column: 1 / -1; margin: 0; }
-        [data-copy-status]:empty { display: none; }
+        [data-copy-status] { grid-row: 2; grid-column: 1 / -1; margin: 0; text-align: center; white-space: normal; }
+        [data-copy-status]:empty, .copy-link[hidden] ~ [data-copy-status] { display: none; }
       </style>
       <div class="backdrop" aria-hidden="true" hidden></div>
       <div class="control-anchor">
         <section class="panel" id="fm-clean-panel" aria-label="저장한 메뉴" tabindex="-1" hidden>
           <nav data-saved-menus aria-label="내 게시판 메뉴"></nav>
           <p data-menu-empty hidden>이 브라우저에 저장한 메뉴나 최근 방문이 없습니다.</p>
-          <div class="detail-actions" hidden><div class="copy-area" hidden>
-            <button class="copy-link" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><span>링크 복사</span></button>
+          <div class="detail-actions" hidden>
+            <label class="media-control position-toggle"><span>미디어 표시</span>
+              <input type="checkbox" role="switch" name="showMedia" aria-label="이미지·동영상·X 게시물 기본 표시">
+            </label>
+            <label class="image-dimming-control position-toggle"><span>이미지 어둡게</span>
+              <input type="checkbox" role="switch" name="dimArticleImages" aria-label="밝은 이미지 어둡게">
+            </label>
           </div>
-          <label class="media-control position-toggle" hidden><span>미디어 표시</span>
-            <input type="checkbox" role="switch" name="showMedia" aria-label="이미지·동영상·X 게시물 기본 표시">
-          </label>
-          <label class="image-dimming-control position-toggle"><span>이미지 어둡게</span>
-            <input type="checkbox" role="switch" name="dimArticleImages" aria-label="밝은 이미지 어둡게">
-          </label>
-          <p data-copy-status role="status"></p></div>
           <div class="position-control"><span>버튼 위치</span>
+            <button class="copy-link" type="button" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg><span>링크 복사</span></button>
             <label class="position-toggle">
               <input type="checkbox" role="switch" name="launcherRight" aria-label="홈 버튼 오른쪽에 두기">
             </label>
+            <p data-copy-status role="status"></p>
           </div>
           <!-- 저장된 설정과 기존 DOM 연동은 유지하되 메뉴 화면에는 설정 UI를 노출하지 않습니다. -->
           <div hidden data-settings-compat>
