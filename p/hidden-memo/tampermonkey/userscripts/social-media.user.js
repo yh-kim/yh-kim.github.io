@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         인스타그램 · 스레드 미디어 다운로드
 // @namespace    https://blog.pickth.com/
-// @version      1.2.0
+// @version      1.2.1
 // @description  히든메모에서 인스타그램·스레드 게시물의 이미지와 동영상 원본을 기기의 공유 메뉴로 전달합니다.
 // @match        https://blog.pickth.com/p/hidden-memo/social-media/*
 // @match        https://www.instagram.com/*
@@ -34,6 +34,7 @@
   const MARKER = 'pimi-media';
   const SOURCE_JOB_KEY = 'pimi.social-media.active-job';
   const SITE = 'blog.pickth.com';
+  const HELPER_VERSION = '1.2.1';
 
   function parsePostUrl(input) {
     const match = String(input).trim().match(/https?:\/\/[^\s<>"']+/i);
@@ -911,6 +912,8 @@
       clearJob(true);
       if (!event.persisted) clearFiles();
     });
+    const installedVersion = typeof GM_info === 'undefined' ? HELPER_VERSION : GM_info.script?.version || HELPER_VERSION;
+    document.documentElement.dataset.socialMediaHelperVersion = installedVersion;
     document.getElementById('helper-setup').hidden = true;
     find.disabled = false;
     paste.disabled = false;

@@ -9,6 +9,27 @@ const context = vm.createContext({ URL, File });
 const extraction = source.slice(source.indexOf('  function parsePostUrl('), source.indexOf('  function scanPagePayloads('));
 vm.runInContext(extraction, context);
 vm.runInContext(source.slice(source.indexOf('  const mediaFormats ='), source.indexOf('  function requestMediaFile(')), context);
+const helperStatus = readFileSync('p/hidden-memo/social-media/helper-status.js', 'utf8');
+vm.runInContext(helperStatus.slice(helperStatus.indexOf('  function versionParts('), helperStatus.indexOf('  function render(')), context);
+
+test('compares installed and available versions numerically without prompting for a downgrade', () => {
+  assert.equal(context.isNewer('1.2.10', '1.2.9'), true);
+  assert.equal(context.isNewer('1.2.1', '1.2.0'), true);
+  assert.equal(context.isNewer('1.2.1', '1.2.1'), false);
+  assert.equal(context.isNewer('1.2', '1.2.0'), false);
+  assert.equal(context.isNewer('1.2.1', '1.3.0'), false);
+  assert.equal(context.isNewer('invalid', '1.2.0'), false);
+  assert.equal(context.scriptVersion('<!-- page unavailable -->'), null);
+});
+
+test('keeps the helper version fallback and installation page metadata in sync with the actual script version', () => {
+  const latest = context.scriptVersion(source);
+  const page = readFileSync('p/hidden-memo/social-media/index.html', 'utf8');
+  const collection = readFileSync('p/hidden-memo/tampermonkey/index.html', 'utf8');
+  assert.equal(source.match(/const HELPER_VERSION = '([^']+)'/)[1], latest);
+  assert.equal(page.match(/data-latest-version="([^"]+)"/)[1], latest);
+  assert.ok(collection.includes(`social-media.user.js?v=${latest}`));
+});
 
 const image = 'https://scontent.cdninstagram.com/one.jpg';
 const largerImage = 'https://scontent.cdninstagram.com/one-large.jpg';

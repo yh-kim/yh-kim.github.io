@@ -66,6 +66,16 @@
             <a class="text-button" href="../tampermonkey/">Tampermonkey 메모에서 코드 복사</a>
           </div>
         </div>
+        <div id="helper-update" class="setup-note" data-latest-version="1.2.1" hidden>
+          <div role="status" aria-live="polite">
+            <strong>다운로드 도우미 업데이트</strong>
+            <p id="helper-version-note">새 버전이 있습니다. 업데이트 후 이 페이지를 새로고침하세요.</p>
+          </div>
+          <div class="setup-actions">
+            <a id="helper-update-link" class="action secondary" href="../tampermonkey/userscripts/social-media.user.js">업데이트 설치</a>
+            <a class="text-button" href="../tampermonkey/">Tampermonkey 메모에서 코드 복사</a>
+          </div>
+        </div>
         <p id="media-status" class="status" role="status" aria-live="polite">다운로드 도우미 연결 대기 중</p>
         <a id="failed-source-link" class="text-button" target="_blank" rel="noopener noreferrer" hidden>원본 게시물 열기 ↗</a>
         <noscript><p class="status">JavaScript와 다운로드 도우미가 필요합니다.</p></noscript>
@@ -103,5 +113,6 @@
       </footer>
     </div>
   </dialog>
+  <script src="./helper-status.js?v=1" defer></script>
 </body>
 </html>
