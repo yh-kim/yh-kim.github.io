@@ -29,6 +29,30 @@ test('normalizes post links while retaining Instagram share parameters and rejec
   assert.equal(context.mediaUrl('https://cdninstagram.com.evil.example/file.jpg'), null);
 });
 
+test('recognizes an individual story and pins a resolved shared link to its exact numeric ID', () => {
+  const share = context.parsePostUrl('https://www.instagram.com/share/F-j5MyDfC');
+  const story = context.parsePostUrl('https://www.instagram.com/stories/example/4056215841875288070/?jplx=shared');
+  const next = context.parsePostUrl('https://www.instagram.com/stories/example/4056215841875288071/');
+  assert.equal(share.kind, 'share');
+  assert.equal(story.kind, 'story');
+  assert.equal(story.code, '4056215841875288070');
+  assert.equal(context.matchesTarget(story, share), true);
+  assert.equal(context.matchesTarget(next, story), false);
+  assert.equal(context.parsePostUrl('https://www.instagram.com/stories/highlights/12345/'), null);
+});
+
+test('reads the requested story ID among other stories without choosing an adjacent item', () => {
+  const requested = '4056215841875288070';
+  const payload = { data: { reels_media: [{ items: [
+    { pk: '4056215841875288071', media_type: 1, image_versions2: { candidates: [{ url: image }] } },
+    { id: requested + '_123', media_type: 2, video_versions: [{ url: video }] }
+  ] }] } };
+  const result = context.findPostMedia(payload, requested, 'story');
+  assert.equal(result.complete, true);
+  assert.deepEqual(Array.from(result.items, item => [item.type, item.url]), [['video', video]]);
+  assert.equal(context.findPostMedia(payload, '4056215841875288072', 'story'), null);
+});
+
 test('selects the requested mixed carousel in order and the highest resolution versions', () => {
   const payload = {
     data: [

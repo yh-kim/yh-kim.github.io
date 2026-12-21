@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         인스타그램 · 스레드 미디어 다운로드
 // @namespace    https://blog.pickth.com/
-// @version      1.1.0
+// @version      1.2.0
 // @description  히든메모에서 인스타그램·스레드 게시물의 이미지와 동영상 원본을 기기의 공유 메뉴로 전달합니다.
 // @match        https://blog.pickth.com/p/hidden-memo/social-media/*
 // @match        https://www.instagram.com/*
@@ -42,11 +42,12 @@
     try { url = new URL(match[0]); } catch { return null; }
     if (url.username || url.password || url.port) return null;
     const host = url.hostname.replace(/^www\./, '');
-    let platform, post;
+    let platform, post, story;
     if (host === 'instagram.com') {
       platform = 'instagram';
       post = url.pathname.match(/^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]{1,32})\/?$/);
-      if (!post && !/^\/share(?:\/(?:p|reels?))?\/[\w-]+\/?$/.test(url.pathname)) return null;
+      story = url.pathname.match(/^\/stories\/(?!highlights\/)[\w.]+\/(\d{1,25})\/?$/);
+      if (!post && !story && !/^\/share(?:\/(?:p|reels?))?\/[\w-]+\/?$/.test(url.pathname)) return null;
       url.hostname = 'www.instagram.com';
     } else if (host === 'threads.com' || host === 'threads.net') {
       platform = 'threads';
@@ -58,7 +59,12 @@
     if (post && platform === 'threads') url.search = '';
     if (post && platform === 'instagram') url.searchParams.delete('img_index');
     url.hash = '';
-    return { platform, code: post?.[1] || null, url: url.href };
+    return { platform, code: story?.[1] || post?.[1] || null, kind: story ? 'story' : post ? 'post' : 'share', url: url.href };
+  }
+
+  function matchesTarget(current, requested) {
+    return current?.platform === requested.platform && (!requested.code ||
+      (current.code === requested.code && (current.kind || 'post') === (requested.kind || 'post')));
   }
 
   function mediaUrl(value) {
@@ -129,28 +135,28 @@
     return id.toString();
   }
 
-  function matchesPost(node, code, id) {
+  function matchesPost(node, code, id, kind) {
     if (!code || !node || typeof node !== 'object') return false;
     if ([node.code, node.shortcode, node.short_code].includes(code)) return true;
-    if ([node.pk, node.id].some(value => (typeof value === 'string' || Number.isSafeInteger(value)) &&
+    if ([node.pk, node.id, node.media_id, node.story_media_id].some(value => (typeof value === 'string' || Number.isSafeInteger(value)) &&
         String(value).split('_')[0] === id)) return true;
     if (!node.canonical_url && !node.permalink) return false;
     const candidate = parsePostUrl(node.canonical_url || node.permalink || '');
-    return candidate?.code === code;
+    return candidate?.code === code && candidate.kind === kind;
   }
 
-  function findPostMedia(payload, code) {
+  function findPostMedia(payload, code, kind = 'post') {
     let best = null;
     let expected = 0;
     if (!code) return null;
-    const id = shortcodeId(code);
+    const id = kind === 'story' ? code : shortcodeId(code);
     const stack = [payload];
     const visited = new WeakSet();
     while (stack.length) {
       const value = stack.pop();
       if (!value || typeof value !== 'object' || visited.has(value)) continue;
       visited.add(value);
-      if (matchesPost(value, code, id)) {
+      if (matchesPost(value, code, id, kind)) {
         const found = postAttachments(value);
         expected = Math.max(expected, found.expected);
         if (found.items.length && (!best || found.items.length > best.items.length ||
@@ -158,7 +164,7 @@
       }
       for (const child of Object.values(value)) {
         if (child && typeof child === 'object') stack.push(child);
-        else if (typeof child === 'string' && /^[\[{]/.test(child) && /"(?:(?:short)?code|carousel_media)"/.test(child)) {
+        else if (typeof child === 'string' && /^[\[{]/.test(child) && /"(?:(?:short)?code|carousel_media|pk|media_id|image_versions2|video_versions)"/.test(child)) {
           try { stack.push(JSON.parse(child)); } catch { /* 일반 문자열 */ }
         }
       }
@@ -202,7 +208,7 @@
         const allowedHost = url.hostname === location.hostname ||
           (instagram && /^(?:www\.|i\.)?instagram\.com$/.test(url.hostname));
         return allowedHost &&
-          /\/(?:api\/v1\/media\/|graphql(?:\/|$)|api\/graphql(?:\/|$))/.test(url.pathname);
+          /\/(?:api\/v1\/(?:media\/|feed\/reels_media(?:\/|$)|reels\/)|graphql(?:\/|$)|api\/graphql(?:\/|$))/.test(url.pathname);
       } catch { return false; }
     };
     const acceptText = text => {
@@ -276,11 +282,29 @@
     return null;
   }
 
-  function domAttachments(container) {
+  function domAttachments(container, storyOnly = false) {
     const items = [];
     let unresolved = false;
     const posters = new Set();
-    for (const element of container.querySelectorAll('video, img')) {
+    let elements = [...container.querySelectorAll('video, img')];
+    if (storyOnly) {
+      // 스토리 뷰어의 중앙에 표시된 현재 항목만 사용합니다.
+      const centerX = window.innerWidth / 2;
+      const centerY = window.innerHeight / 2;
+      const centered = elements.filter(element => {
+        const rect = element.getBoundingClientRect();
+        if (rect.width < 140 || rect.height < 160 || centerX < rect.left || centerX > rect.right ||
+            centerY < rect.top || centerY > rect.bottom) return false;
+        const style = getComputedStyle(element);
+        return style.visibility === 'visible' && style.opacity !== '0' &&
+          (!element.checkVisibility || element.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+      });
+      const stacked = container.elementsFromPoint?.(centerX, centerY) || [];
+      const active = centered.find(element => element.localName === 'video' && !element.paused) ||
+        stacked.find(element => centered.includes(element)) || centered.find(element => element.localName === 'video') || centered[0];
+      elements = active ? [active] : [];
+    }
+    for (const element of elements) {
       const rect = element.getBoundingClientRect();
       if (rect.width < 100 || rect.height < 80) continue;
       if (element.localName === 'video') {
@@ -314,10 +338,14 @@
     try { sessionStorage.removeItem(SOURCE_JOB_KEY); } catch { /* 저장소가 제한된 경우 */ }
   }
 
-  function accessIssue() {
+  function accessIssue(kind) {
     if (/^\/accounts\/(login|onetap|signup)\b/.test(location.pathname) ||
-        document.querySelector('form input[type="password"]')) return 'login';
+        document.querySelector('form input[type="password"]')?.getClientRects().length) return 'login';
     const text = document.body?.innerText || '';
+    if (kind === 'story') {
+      if (/스토리가 사라지기 전에 확인해보세요|see (?:this|[^\n]+) story before it disappears/i.test(text)) return 'story-login';
+      if (/스토리(?:가|를|은) (?:만료되었|더 이상 볼 수 없|사용할 수 없)|this story (?:isn't|is not|is no longer) available|story unavailable/i.test(text)) return 'story-unavailable';
+    }
     if (/^(?:this account is private\.?|이 계정은 비공개(?: 계정)?입니다\.?|비공개 계정입니다\.?)\s*$/im.test(text)) return 'private';
     if (/^(?:(?:sorry, )?this page (?:isn't|is not) available\.?|this content (?:isn't|is not) available\.?|페이지를 사용할 수 없습니다\.?|죄송합니다\. 페이지를 사용할 수 없습니다\.?)\s*$/im.test(text)) return 'unavailable';
     return null;
@@ -326,7 +354,7 @@
   function inspectSource(jobId, job) {
     const key = JOB_PREFIX + jobId;
     let target = parsePostUrl(location.href);
-    if (!target || target.platform !== job.target.platform || (job.target.code && job.target.code !== target.code)) return;
+    if (!matchesTarget(target, job.target)) return;
 
     let best = null;
     let expectedAttachments = 0;
@@ -336,12 +364,19 @@
     let lastSlide = '';
     let clickedSlide = '';
     let collected = [];
+    let storyFoundAt = 0;
     const seenScripts = new WeakSet();
+    // 공유 링크에서 처음 연결된 게시물·스토리를 고정합니다.
+    // 스토리가 다음 항목으로 자동 이동하더라도 요청한 ID의 데이터만 읽습니다.
+    const resolveTarget = () => {
+      const current = parsePostUrl(location.href);
+      if (!target.code && current?.code && matchesTarget(current, job.target)) target = current;
+      return current;
+    };
     const accept = payload => {
-      target = parsePostUrl(location.href);
-      if (!target?.code || target.platform !== job.target.platform ||
-          (job.target.code && job.target.code !== target.code)) return;
-      const found = findPostMedia(payload, target.code);
+      resolveTarget();
+      if (!target.code) return;
+      const found = findPostMedia(payload, target.code, target.kind);
       if (!found) return;
       expectedAttachments = Math.max(expectedAttachments, found.expected);
       if (found.items.length && (!best || found.items.length > best.items.length ||
@@ -357,7 +392,7 @@
       stopObserving();
       clearSourceJob();
       if (GM_getValue(key)?.state !== 'pending') return;
-      GM_setValue(key, { ...job, state: items.length ? 'done' : 'error', target: target || job.target, items, partial, reason });
+      GM_setValue(key, { ...job, state: items.length ? 'done' : 'error', target, items, partial, reason });
       if (items.length) window.close();
     };
     const tick = () => {
@@ -367,19 +402,33 @@
         clearSourceJob();
         return;
       }
-      target = parsePostUrl(location.href);
-      if (!target?.code || target.platform !== job.target.platform ||
-          (job.target.code && job.target.code !== target.code)) {
-        if (accessIssue() === 'login') finish([], false, 'login');
-        return;
-      }
-      scanPagePayloads(seenScripts, accept);
+      const current = resolveTarget();
       const now = Date.now();
+      if (target.code) scanPagePayloads(seenScripts, accept);
+      const currentStory = target.kind === 'story' && matchesTarget(current, target);
+      if (currentStory) {
+        const issue = accessIssue('story');
+        if (issue) {
+          if (now - started > 2500) finish([], false, issue);
+          return;
+        }
+      }
       if (best?.complete && best.items.length >= expectedAttachments && now - lastPayloadAt > 1500) {
         finish(best.items);
         return;
       }
-      if (now - started > 2500) {
+      if (currentStory) {
+        const found = domAttachments(document, true);
+        if (found.items.length && !found.unresolved && !collected.length) {
+          collected = found.items;
+          storyFoundAt = now;
+        }
+      }
+      if (target.kind === 'story' && collected.length && now - storyFoundAt > 1800 && !best) {
+        finish(collected);
+        return;
+      }
+      if (target.code && target.kind !== 'story' && matchesTarget(current, target) && now - started > 2500) {
         const container = targetContainer(target);
         if (container) {
           const found = domAttachments(container);
@@ -402,8 +451,8 @@
           }
         }
       }
-      if (now - started > 8000 && !best && !collected.length) {
-        const issue = accessIssue();
+      if (now - started > (target.kind === 'story' ? 4000 : 8000) && !best && !collected.length) {
+        const issue = accessIssue(target.kind);
         if (issue) { finish([], false, issue); return; }
       }
       if (now - job.created > JOB_TIMEOUT - 4000) {
@@ -478,6 +527,7 @@
     const paste = document.getElementById('paste-link');
     const cancel = document.getElementById('cancel-search');
     const status = document.getElementById('media-status');
+    const failedSourceLink = document.getElementById('failed-source-link');
     const results = document.getElementById('media-results');
     const grid = document.getElementById('media-grid');
     const all = document.getElementById('share-all') || document.getElementById('download-all');
@@ -503,6 +553,13 @@
     function showStatus(message, kind = '') {
       status.textContent = message;
       status.dataset.kind = kind;
+    }
+
+    function showFailedSource(target) {
+      if (!failedSourceLink) return;
+      failedSourceLink.href = target.url;
+      failedSourceLink.textContent = target.kind === 'story' ? '원본 스토리 열기 ↗' : '원본 게시물 열기 ↗';
+      failedSourceLink.hidden = false;
     }
 
     function showShareStatus(message, kind = '') {
@@ -754,13 +811,19 @@
     function receive(value) {
       if (!job || !value || value.state === 'pending') return;
       const target = parsePostUrl(value.target?.url || '');
-      if (!target || (value.state === 'done' && !target.code) || target.platform !== job.target.platform ||
-          (job.target.code && job.target.code !== target.code)) return;
+      if (!matchesTarget(target, job.target) || (value.state === 'done' && !target.code)) return;
       clearJob(value.state === 'done');
       if (value.state === 'done') showResults({ ...value, target });
+      else if (value.reason === 'story-login' || (target.kind === 'story' && value.reason === 'login')) {
+        showStatus('스토리를 보려면 인스타그램 웹에 로그인해야 합니다. 원본 스토리가 보이는 상태에서 다시 시도하세요.', 'error');
+      } else if (value.reason === 'story-unavailable' || (target.kind === 'story' && value.reason === 'unavailable')) {
+        showStatus('스토리가 만료되었거나 현재 계정에서 열람할 수 없는 상태입니다.', 'error');
+      }
       else if (value.reason === 'login' || value.reason === 'private' || value.reason === 'unavailable') {
         showStatus('원본 게시물을 열 수 없습니다. 같은 브라우저에서 로그인하고 비공개 게시물 열람 권한을 확인한 뒤 다시 시도하세요.', 'error');
-      } else showStatus('첨부 미디어를 찾지 못했습니다. 원본 게시물이 열리는지 확인하고 다시 시도하세요.', 'error');
+      } else showStatus(target.kind === 'story' ? '스토리의 원본 미디어를 찾지 못했습니다. 원본 스토리가 열리는지 확인하고 다시 시도하세요.' :
+        '첨부 미디어를 찾지 못했습니다. 원본 게시물이 열리는지 확인하고 다시 시도하세요.', 'error');
+      if (value.state !== 'done') showFailedSource(target);
     }
 
     form.addEventListener('submit', event => {
@@ -768,9 +831,10 @@
       if (job || sharing) return;
       const target = parsePostUrl(input.value);
       if (!target) {
-        showStatus('인스타그램 또는 스레드의 게시물·릴스 공유 링크를 입력하세요.', 'error');
+        showStatus('인스타그램 또는 스레드의 게시물·릴스·스토리 공유 링크를 입력하세요.', 'error');
         return;
       }
+      if (failedSourceLink) failedSourceLink.hidden = true;
       const id = crypto.randomUUID();
       const key = JOB_PREFIX + id;
       const request = { target, created: Date.now(), state: 'pending' };
@@ -782,12 +846,13 @@
         if (!job || job.key !== key) return;
         clearJob(false);
         showStatus('원본 확인 시간이 초과됐습니다. 같은 브라우저에서 게시물이 보이는지 확인하고 다시 시도하세요.', 'error');
+        showFailedSource(target);
       }, JOB_TIMEOUT);
       clearFiles();
       results.hidden = true;
       grid.replaceChildren();
       setBusy(true);
-      showStatus('원본 게시물에서 이미지와 동영상을 확인하고 있습니다.');
+      showStatus('원본 링크에서 이미지와 동영상을 확인하고 있습니다.');
       const url = new URL(target.url);
       url.hash = `${MARKER}=${id}`;
       try { job.tab = GM_openInTab(url.href, { active: true, insert: true, setParent: true }); }
@@ -868,7 +933,7 @@
       GM_setValue(JOB_PREFIX + id, { ...job, state: 'error', reason: 'login', items: [] });
       return;
     }
-    if (!target || target.platform !== job.target.platform || (job.target.code && job.target.code !== target.code)) return;
+    if (!matchesTarget(target, job.target)) return;
     try { sessionStorage.setItem(SOURCE_JOB_KEY, id); } catch { /* 저장소가 제한된 경우 */ }
     inspectSource(id, job);
   }
