@@ -9,7 +9,7 @@
   <title>미디어 다운로드 · Memo</title>
   <link rel="shortcut icon" href="/img/favicon.ico">
   <link rel="stylesheet" href="../assets/memo.css">
-  <link rel="stylesheet" href="./app.css">
+  <link rel="stylesheet" href="./app.css?v=1.1.0">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Pimi's Blog">
   <meta property="og:title" content="미디어 다운로드 · Memo">
@@ -40,7 +40,7 @@
       <header class="detail-head">
         <a class="back-button" href="../"><span aria-hidden="true">←</span> 메모</a>
         <h1>미디어 다운로드</h1>
-        <p class="detail-copy">인스타그램 또는 스레드 게시물 링크에서 이미지와 동영상을 찾아 저장하세요.</p>
+        <p class="detail-copy">인스타그램 또는 스레드 게시물의 이미지와 동영상을 찾아 기기의 공유 메뉴에서 저장하세요.</p>
       </header>
 
       <section class="panel download-panel" aria-label="게시물 링크">
@@ -59,7 +59,7 @@
         <div id="helper-setup" class="setup-note">
           <div>
             <strong>첫 사용 시 다운로드 도우미 설치</strong>
-            <p>Tampermonkey에 아래 스크립트를 설치한 뒤 이 페이지를 새로고침하세요.</p>
+            <p>Tampermonkey에서 스크립트를 설치하거나 최신 버전으로 업데이트한 뒤 이 페이지를 새로고침하세요.</p>
           </div>
           <div class="setup-actions">
             <a class="action secondary" href="../tampermonkey/userscripts/social-media.user.js">스크립트 설치</a>
@@ -76,12 +76,31 @@
             <h2 id="result-title">첨부 미디어 <span id="media-count"></span></h2>
             <a id="source-link" target="_blank" rel="noopener noreferrer">원본 게시물 ↗</a>
           </div>
-          <button id="download-all" class="action primary" type="button">전체 다운로드</button>
+          <button id="share-all" class="action primary" type="button" disabled>전체 공유</button>
         </header>
+        <p id="share-status" class="status share-status" role="status" aria-live="polite"></p>
         <div id="media-grid" class="media-grid"></div>
       </section>
-      <p class="footnote">원본 게시물을 열어 볼 수 있는 브라우저에서 이용하세요. 로그인이 필요한 경우 원본 사이트에서 로그인한 뒤 다시 시도하세요.</p>
+      <p class="footnote">비공개 게시물은 같은 브라우저에서 로그인하여 열람 권한이 있는 경우에 사용할 수 있습니다.</p>
     </main>
   </div>
+  <dialog id="media-viewer" class="media-viewer" aria-labelledby="viewer-title">
+    <div class="viewer-layout">
+      <header class="viewer-header">
+        <h2 id="viewer-title">미디어 미리보기</h2>
+        <span id="viewer-count" class="viewer-count"></span>
+        <button id="viewer-close" class="viewer-icon" type="button" aria-label="미리보기 닫기">×</button>
+      </header>
+      <div id="viewer-stage" class="viewer-stage">
+        <div id="viewer-content" class="viewer-content"></div>
+        <button id="viewer-prev" class="viewer-icon viewer-nav viewer-prev" type="button" aria-label="이전 첨부">‹</button>
+        <button id="viewer-next" class="viewer-icon viewer-nav viewer-next" type="button" aria-label="다음 첨부">›</button>
+      </div>
+      <footer class="viewer-footer">
+        <p id="viewer-status" class="viewer-status" role="status" aria-live="polite"></p>
+        <button id="viewer-share" class="action primary" type="button" disabled>공유 · 저장</button>
+      </footer>
+    </div>
+  </dialog>
 </body>
 </html>

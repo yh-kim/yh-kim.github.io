@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         인스타그램 · 스레드 미디어 다운로드
 // @namespace    https://blog.pickth.com/
-// @version      1.0.0
-// @description  히든메모에서 인스타그램·스레드 게시물의 이미지와 동영상 원본을 찾아 저장합니다.
+// @version      1.1.0
+// @description  히든메모에서 인스타그램·스레드 게시물의 이미지와 동영상 원본을 기기의 공유 메뉴로 전달합니다.
 // @match        https://blog.pickth.com/p/hidden-memo/social-media/*
 // @match        https://www.instagram.com/*
 // @match        https://instagram.com/*
@@ -16,7 +16,6 @@
 // @grant        GM_addValueChangeListener
 // @grant        GM_removeValueChangeListener
 // @grant        GM_openInTab
-// @grant        GM_download
 // @grant        GM_xmlhttpRequest
 // @grant        unsafeWindow
 // @connect      cdninstagram.com
@@ -33,6 +32,7 @@
   const JOB_PREFIX = 'pimi.social-media.job.';
   const JOB_TIMEOUT = 60_000;
   const MARKER = 'pimi-media';
+  const SOURCE_JOB_KEY = 'pimi.social-media.active-job';
   const SITE = 'blog.pickth.com';
 
   function parsePostUrl(input) {
@@ -45,7 +45,7 @@
     let platform, post;
     if (host === 'instagram.com') {
       platform = 'instagram';
-      post = url.pathname.match(/^\/(?:p|reels?|tv)\/([\w-]{1,32})\/?$/);
+      post = url.pathname.match(/^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]{1,32})\/?$/);
       if (!post && !/^\/share(?:\/(?:p|reels?))?\/[\w-]+\/?$/.test(url.pathname)) return null;
       url.hostname = 'www.instagram.com';
     } else if (host === 'threads.com' || host === 'threads.net') {
@@ -55,7 +55,8 @@
       url.hostname = 'www.threads.com';
     } else return null;
     url.protocol = 'https:';
-    if (post) url.search = '';
+    if (post && platform === 'threads') url.search = '';
+    if (post && platform === 'instagram') url.searchParams.delete('img_index');
     url.hash = '';
     return { platform, code: post?.[1] || null, url: url.href };
   }
@@ -197,7 +198,10 @@
     const relevant = value => {
       try {
         const url = new URL(value, location.href);
-        return url.hostname === location.hostname &&
+        const instagram = /^(?:www\.)?instagram\.com$/.test(location.hostname);
+        const allowedHost = url.hostname === location.hostname ||
+          (instagram && /^(?:www\.|i\.)?instagram\.com$/.test(url.hostname));
+        return allowedHost &&
           /\/(?:api\/v1\/media\/|graphql(?:\/|$)|api\/graphql(?:\/|$))/.test(url.pathname);
       } catch { return false; }
     };
@@ -246,11 +250,14 @@
     const links = [...document.querySelectorAll('a[href]')].filter(link => postLinkCode(link) === target.code);
     if (target.platform === 'instagram') {
       for (const link of links) {
-        const article = link.closest('article');
+        const article = link.closest('article, [role="article"], [role="dialog"]');
         if (article) return article;
       }
-      const articles = [...document.querySelectorAll('main article, article')];
-      return articles.length === 1 ? articles[0] : null;
+      const articles = [...document.querySelectorAll('article, [role="article"]')];
+      if (articles.length === 1 && ![...articles[0].querySelectorAll('a[href]')].some(anchor => {
+        const code = postLinkCode(anchor);
+        return code && code !== target.code;
+      })) return articles[0];
     }
     for (const link of links) {
       const container = link.closest('article, [data-pressable-container="true"]');
@@ -303,6 +310,19 @@
     });
   }
 
+  function clearSourceJob() {
+    try { sessionStorage.removeItem(SOURCE_JOB_KEY); } catch { /* 저장소가 제한된 경우 */ }
+  }
+
+  function accessIssue() {
+    if (/^\/accounts\/(login|onetap|signup)\b/.test(location.pathname) ||
+        document.querySelector('form input[type="password"]')) return 'login';
+    const text = document.body?.innerText || '';
+    if (/^(?:this account is private\.?|이 계정은 비공개(?: 계정)?입니다\.?|비공개 계정입니다\.?)\s*$/im.test(text)) return 'private';
+    if (/^(?:(?:sorry, )?this page (?:isn't|is not) available\.?|this content (?:isn't|is not) available\.?|페이지를 사용할 수 없습니다\.?|죄송합니다\. 페이지를 사용할 수 없습니다\.?)\s*$/im.test(text)) return 'unavailable';
+    return null;
+  }
+
   function inspectSource(jobId, job) {
     const key = JOB_PREFIX + jobId;
     let target = parsePostUrl(location.href);
@@ -332,22 +352,27 @@
     };
     const stopObserving = observePostPayloads(accept);
     let timer;
-    const finish = (items, partial = false) => {
+    const finish = (items, partial = false, reason = null) => {
       clearInterval(timer);
       stopObserving();
+      clearSourceJob();
       if (GM_getValue(key)?.state !== 'pending') return;
-      GM_setValue(key, { ...job, state: items.length ? 'done' : 'error', target, items, partial });
+      GM_setValue(key, { ...job, state: items.length ? 'done' : 'error', target: target || job.target, items, partial, reason });
       if (items.length) window.close();
     };
     const tick = () => {
       if (GM_getValue(key)?.state !== 'pending') {
         clearInterval(timer);
         stopObserving();
+        clearSourceJob();
         return;
       }
       target = parsePostUrl(location.href);
       if (!target?.code || target.platform !== job.target.platform ||
-          (job.target.code && job.target.code !== target.code)) return;
+          (job.target.code && job.target.code !== target.code)) {
+        if (accessIssue() === 'login') finish([], false, 'login');
+        return;
+      }
       scanPagePayloads(seenScripts, accept);
       const now = Date.now();
       if (best?.complete && best.items.length >= expectedAttachments && now - lastPayloadAt > 1500) {
@@ -377,6 +402,10 @@
           }
         }
       }
+      if (now - started > 8000 && !best && !collected.length) {
+        const issue = accessIssue();
+        if (issue) { finish([], false, issue); return; }
+      }
       if (now - job.created > JOB_TIMEOUT - 4000) {
         const items = best && best.items.length >= collected.length ? best.items : collected;
         finish(items, Boolean(items.length));
@@ -386,53 +415,59 @@
     tick();
   }
 
-  function fileName(target, item, index) {
-    const allowed = item.type === 'video' ? /\.(mp4|mov|webm)$/i : /\.(jpe?g|png|webp|gif|avif)$/i;
-    const extension = new URL(item.url).pathname.match(allowed)?.[1]?.toLowerCase() ||
-      (item.type === 'video' ? 'mp4' : 'jpg');
-    return `${target.platform}-${target.code}-${String(index + 1).padStart(2, '0')}.${extension}`;
+  const mediaFormats = {
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+    'image/avif': 'avif', 'image/heic': 'heic', 'image/heif': 'heif',
+    'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm'
+  };
+
+  function responseFile(target, item, index, response) {
+    const blob = response.response;
+    if (response.status !== 200 || !blob?.size) throw new Error('media unavailable');
+
+    const header = response.responseHeaders?.match(/^content-type:\s*([^\r\n]+)/im)?.[1];
+    const types = [blob.type, header].filter(Boolean).map(value => value.split(';')[0].toLowerCase().trim());
+    let type = types.find(value => value !== 'application/octet-stream' && value !== 'binary/octet-stream');
+    if (!type) {
+      const extension = new URL(item.url).pathname.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase();
+      const normalized = extension === 'jpeg' ? 'jpg' : extension === 'm4v' ? 'mp4' : extension;
+      type = Object.keys(mediaFormats).find(value => mediaFormats[value] === normalized) ||
+        (item.type === 'video' ? 'video/mp4' : 'image/jpeg');
+    }
+    if (type === 'image/jpg') type = 'image/jpeg';
+    if (type === 'video/x-m4v') type = 'video/mp4';
+    const extension = mediaFormats[type];
+    if (!extension || !type.startsWith(item.type + '/')) throw new Error('invalid media format');
+    const name = `${target.platform}-${target.code}-${String(index + 1).padStart(2, '0')}.${extension}`;
+    return new File([blob], name, { type });
   }
 
-  function downloadWithExtension(url, name) {
+  function requestMediaFile(target, item, index, signal) {
     return new Promise((resolve, reject) => {
-      if (typeof GM_download !== 'function') { reject(new Error('download unavailable')); return; }
+      const url = mediaUrl(item.url);
+      if (!url || signal.aborted) { reject(new Error('media unavailable')); return; }
+      let request;
+      const fail = error => {
+        signal.removeEventListener('abort', abort);
+        reject(error);
+      };
+      const abort = () => {
+        request?.abort();
+        fail(new Error('cancelled'));
+      };
+      signal.addEventListener('abort', abort, { once: true });
       try {
-        GM_download({ url, name, saveAs: false, onload: resolve, onerror: reject, ontimeout: reject });
-      } catch (error) { reject(error); }
+        request = GM_xmlhttpRequest({
+          method: 'GET', url, responseType: 'blob', anonymous: true, timeout: 120_000,
+          onload(response) {
+            signal.removeEventListener('abort', abort);
+            try { resolve(responseFile(target, item, index, response)); }
+            catch (error) { reject(error); }
+          },
+          onerror: fail, onabort: fail, ontimeout: fail
+        });
+      } catch (error) { fail(error); }
     });
-  }
-
-  function downloadBlob(url, name) {
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
-        method: 'GET', url, responseType: 'blob', anonymous: true, timeout: 120_000,
-        onload(response) {
-          if (response.status < 200 || response.status >= 300 || !response.response?.size ||
-              /^(text\/|application\/(?:json|xml))/i.test(response.response.type || '')) {
-            reject(new Error('media unavailable'));
-            return;
-          }
-          const blobUrl = URL.createObjectURL(response.response);
-          const anchor = document.createElement('a');
-          anchor.href = blobUrl;
-          anchor.download = name;
-          document.body.append(anchor);
-          anchor.click();
-          anchor.remove();
-          setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
-          resolve();
-        },
-        onerror: reject, onabort: reject, ontimeout: reject
-      });
-    });
-  }
-
-  async function downloadItem(target, item, index) {
-    const url = mediaUrl(item.url);
-    if (!url) throw new Error('invalid media URL');
-    const name = fileName(target, item, index);
-    try { await downloadWithExtension(url, name); }
-    catch { await downloadBlob(url, name); }
   }
 
   function mountDownloader() {
@@ -445,20 +480,42 @@
     const status = document.getElementById('media-status');
     const results = document.getElementById('media-results');
     const grid = document.getElementById('media-grid');
-    const all = document.getElementById('download-all');
+    const all = document.getElementById('share-all') || document.getElementById('download-all');
+    const shareStatus = document.getElementById('share-status') || status;
     const sourceLink = document.getElementById('source-link');
+    const viewer = document.getElementById('media-viewer');
+    const viewerStage = document.getElementById('viewer-stage');
+    const viewerContent = document.getElementById('viewer-content');
+    const viewerPrev = document.getElementById('viewer-prev');
+    const viewerNext = document.getElementById('viewer-next');
+    const viewerShare = document.getElementById('viewer-share');
+    const viewerStatus = document.getElementById('viewer-status');
+    const viewerClose = document.getElementById('viewer-close');
+    const shareSupported = typeof navigator.share === 'function';
     let job = null;
-    let downloading = false;
-    let currentItems = [];
-    let currentTarget = null;
+    let sharing = false;
+    let shareSession = null;
+    let viewerIndex = -1;
+    let viewerObjectUrl = null;
+    let viewerOrigin = null;
+    let swipe = null;
 
     function showStatus(message, kind = '') {
       status.textContent = message;
       status.dataset.kind = kind;
     }
 
+    function showShareStatus(message, kind = '') {
+      shareStatus.textContent = message;
+      shareStatus.dataset.kind = kind;
+      if (viewer?.open) {
+        viewerStatus.textContent = message;
+        viewerStatus.dataset.kind = kind;
+      }
+    }
+
     function setBusy(value) {
-      find.disabled = value || downloading;
+      find.disabled = value || sharing;
       cancel.hidden = !value;
     }
 
@@ -473,41 +530,187 @@
       setBusy(false);
     }
 
-    async function saveItems(indices) {
-      if (downloading) return;
-      downloading = true;
-      find.disabled = true;
-      all.disabled = true;
-      const buttons = [...grid.querySelectorAll('button')];
-      buttons.forEach(button => { button.disabled = true; });
-      let saved = 0;
-      for (const index of indices) {
-        showStatus(`다운로드 준비 중 · ${saved + 1}/${indices.length}`);
-        try {
-          await downloadItem(currentTarget, currentItems[index], index);
-          saved++;
-        } catch { /* 다른 첨부 파일은 계속 저장합니다. */ }
+    function clearFiles() {
+      if (!shareSession) return;
+      const previous = shareSession;
+      shareSession = null;
+      if (viewer?.open) viewer.close();
+      previous.controller.abort();
+      for (const entry of previous.entries) {
+        if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
       }
-      if (saved === indices.length) showStatus(`${saved}개 파일 다운로드 요청 완료`, 'success');
-      else showStatus(`${saved}/${indices.length}개 다운로드 요청 완료. 실패한 파일은 다시 시도하세요.`, 'error');
-      downloading = false;
-      find.disabled = false;
-      all.disabled = false;
-      buttons.forEach(button => { button.disabled = false; });
+    }
+
+    function updateViewerControls(session) {
+      if (!viewer?.open || viewerIndex < 0 || session !== shareSession) return;
+      const entry = session.entries[viewerIndex];
+      viewerPrev.disabled = sharing || viewerIndex === 0;
+      viewerNext.disabled = sharing || viewerIndex === session.entries.length - 1;
+      viewerShare.disabled = sharing || !shareSupported || !['ready', 'failed'].includes(entry.state);
+      viewerShare.textContent = !shareSupported || entry.state === 'ready' ? '공유 · 저장' :
+        entry.state === 'failed' ? '다시 준비' : '준비 중…';
+    }
+
+    function releaseViewerMedia() {
+      viewerContent?.querySelector('video')?.pause();
+      viewerContent?.replaceChildren();
+      if (viewerObjectUrl) URL.revokeObjectURL(viewerObjectUrl);
+      viewerObjectUrl = null;
+    }
+
+    function showViewerMedia(index) {
+      const session = shareSession;
+      if (!session || sharing || index < 0 || index >= session.entries.length) return;
+      viewerIndex = index;
+      releaseViewerMedia();
+      const entry = session.entries[index];
+      const { item } = entry;
+      if (entry.file) try { viewerObjectUrl = URL.createObjectURL(entry.file); } catch { /* 원본 주소로 미리보기 */ }
+      const media = document.createElement(item.type === 'video' ? 'video' : 'img');
+      media.src = viewerObjectUrl || item.url;
+      if (item.type === 'video') {
+        media.controls = true;
+        media.preload = 'metadata';
+        media.playsInline = true;
+        if (item.preview) media.poster = item.preview;
+      } else {
+        media.alt = `${index + 1}번 첨부 이미지`;
+        media.draggable = false;
+        media.referrerPolicy = 'no-referrer';
+      }
+      media.addEventListener('error', () => {
+        if (!viewerContent.contains(media)) return;
+        if (viewerObjectUrl && media.src === viewerObjectUrl) {
+          URL.revokeObjectURL(viewerObjectUrl);
+          viewerObjectUrl = null;
+          media.src = item.url;
+        } else media.replaceWith(document.createTextNode('미리보기를 불러오지 못했습니다.'));
+      });
+      viewerContent.append(media);
+      document.getElementById('viewer-count').textContent = `${index + 1} / ${session.entries.length}`;
+      document.getElementById('viewer-title').textContent = item.type === 'video' ? '동영상 미리보기' : '이미지 미리보기';
+      updateViewerControls(session);
+    }
+
+    function openViewer(index, origin) {
+      if (!viewer || !shareSession || sharing) return;
+      viewerOrigin = origin;
+      if (!viewer.open) viewer.showModal();
+      viewerStatus.textContent = shareStatus.textContent;
+      viewerStatus.dataset.kind = shareStatus.dataset.kind || '';
+      showViewerMedia(index);
+      viewerClose.focus({ preventScroll: true });
+    }
+
+    function updateShareControls(session, updateStatus = true) {
+      if (session !== shareSession) return;
+      const ready = session.entries.filter(entry => entry.state === 'ready').length;
+      const failed = session.entries.filter(entry => entry.state === 'failed').length;
+      const pending = session.entries.length - ready - failed;
+      for (const entry of session.entries) {
+        const prepared = entry.state === 'ready' || entry.state === 'failed';
+        entry.button.disabled = sharing || !shareSupported || !prepared;
+        entry.button.textContent = !shareSupported || entry.state === 'ready' ? '공유' :
+          entry.state === 'failed' ? '다시 준비' : '준비 중…';
+      }
+      all.disabled = sharing || !shareSupported || pending > 0;
+      all.textContent = failed && !pending ? '전체 다시 준비' : '전체 공유';
+      updateViewerControls(session);
+      if (!updateStatus || sharing) return;
+      if (!shareSupported) showShareStatus('이 브라우저에서는 파일 공유를 지원하지 않습니다.', 'error');
+      else if (pending) showShareStatus(`공유할 파일 준비 중 · ${ready}/${session.entries.length}`);
+      else if (failed) showShareStatus(`${failed}개 파일 준비에 실패했습니다. 다시 준비를 눌러 주세요.`, 'error');
+      else showShareStatus('파일 준비 완료 · 공유 메뉴에서 저장하거나 다른 앱으로 보낼 수 있습니다.', 'success');
+    }
+
+    async function prepareNext(session) {
+      session.active++;
+      try {
+        while (session.queue.length && !session.controller.signal.aborted) {
+          const index = session.queue.shift();
+          const entry = session.entries[index];
+          try {
+            entry.file = await requestMediaFile(session.target, entry.item, index, session.controller.signal);
+            entry.state = 'ready';
+          } catch { entry.state = 'failed'; }
+          if (session !== shareSession) return;
+          if (entry.file && entry.item.type === 'image') {
+            try {
+              entry.previewUrl = URL.createObjectURL(entry.file);
+              const image = document.createElement('img');
+              image.src = entry.previewUrl;
+              image.alt = `${index + 1}번 첨부 이미지`;
+              image.loading = 'lazy';
+              image.addEventListener('error', () => {
+                image.src = entry.item.url;
+              }, { once: true });
+              entry.preview.replaceChildren(image, entry.label);
+            } catch { /* 원본 미리보기를 유지합니다. */ }
+          }
+          if (entry.file && viewer?.open && viewerIndex === index && !viewerContent.querySelector('img, video')) {
+            showViewerMedia(index);
+          }
+          updateShareControls(session);
+        }
+      } finally { session.active--; }
+    }
+
+    function prepareFiles(session, indices) {
+      for (const index of indices) {
+        session.entries[index].state = 'pending';
+        session.queue.push(index);
+      }
+      updateShareControls(session);
+      while (session.active < 2 && session.queue.length) void prepareNext(session);
+    }
+
+    async function shareItems(indices) {
+      const session = shareSession;
+      if (!session || sharing || !shareSupported) return;
+      const failed = indices.filter(index => session.entries[index].state === 'failed');
+      if (failed.length) { prepareFiles(session, failed); return; }
+      if (indices.some(index => session.entries[index].state !== 'ready')) return;
+      const files = indices.map(index => session.entries[index].file);
+      const data = { files };
+      try {
+        if (navigator.canShare && !navigator.canShare(data)) {
+          showShareStatus('선택한 파일 형식 또는 개수를 이 브라우저에서 공유할 수 없습니다.', 'error');
+          return;
+        }
+        sharing = true;
+        find.disabled = true;
+        updateShareControls(session, false);
+        // 원본 파일을 미리 준비해야 iOS Safari에서 버튼의 사용자 활성화를 유지할 수 있습니다.
+        await navigator.share(data);
+        showShareStatus('파일을 공유 메뉴에 전달했습니다.', 'success');
+      } catch (error) {
+        if (error?.name === 'AbortError') showShareStatus('공유를 취소했습니다.');
+        else showShareStatus('공유 메뉴를 열지 못했습니다. 공유 버튼을 다시 눌러 주세요.', 'error');
+      } finally {
+        sharing = false;
+        find.disabled = Boolean(job);
+        updateShareControls(session, false);
+      }
     }
 
     function showResults(value) {
-      currentTarget = value.target;
-      currentItems = value.items.filter(item => ['image', 'video'].includes(item.type) && mediaUrl(item.url));
-      if (!currentItems.length) { showStatus('다운로드할 첨부 미디어를 찾지 못했습니다.', 'error'); return; }
+      clearFiles();
+      const items = value.items.filter(item => ['image', 'video'].includes(item.type) && mediaUrl(item.url));
+      if (!items.length) { showStatus('공유할 첨부 미디어를 찾지 못했습니다.', 'error'); return; }
+      const session = { target: value.target, entries: [], queue: [], active: 0, controller: new AbortController() };
+      shareSession = session;
       grid.replaceChildren();
-      document.getElementById('media-count').textContent = `${currentItems.length}개`;
-      sourceLink.href = currentTarget.url;
-      currentItems.forEach((item, index) => {
+      document.getElementById('media-count').textContent = `${items.length}개`;
+      sourceLink.href = session.target.url;
+      items.forEach((item, index) => {
         const card = document.createElement('article');
         card.className = 'panel media-card';
-        const preview = document.createElement('div');
+        const preview = document.createElement('button');
+        preview.type = 'button';
         preview.className = 'media-preview';
+        preview.setAttribute('aria-label', `${index + 1}번 첨부 미리보기`);
+        preview.disabled = !viewer;
+        preview.addEventListener('click', () => openViewer(index, preview));
         const label = document.createElement('span');
         label.className = 'media-type';
         label.textContent = item.type === 'video' ? '동영상' : '이미지';
@@ -521,7 +724,7 @@
         } else {
           media.src = item.url;
           media.preload = 'metadata';
-          media.controls = true;
+          media.muted = true;
           media.playsInline = true;
         }
         media.addEventListener('error', () => { media.replaceWith(document.createTextNode('미리보기 불가')); }, { once: true });
@@ -533,30 +736,36 @@
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'action secondary';
-        button.textContent = '다운로드';
-        button.addEventListener('click', () => saveItems([index]));
+        button.textContent = '공유';
+        button.disabled = true;
+        button.addEventListener('click', () => shareItems([index]));
+        session.entries.push({ item, button, preview, label, state: 'pending', file: null, previewUrl: null });
         details.append(name, button);
         card.append(preview, details);
         grid.append(card);
       });
       results.hidden = false;
-      showStatus(value.partial ? `${currentItems.length}개 확인 · 일부 첨부는 원본 사이트에서 확인하지 못했을 수 있습니다.` :
-        `${currentItems.length}개 첨부 미디어를 찾았습니다.`, value.partial ? 'error' : 'success');
+      showStatus(value.partial ? `${items.length}개 확인 · 일부 첨부는 원본 사이트에서 확인하지 못했을 수 있습니다.` :
+        `${items.length}개 첨부 미디어를 찾았습니다.`, value.partial ? 'error' : 'success');
+      if (shareSupported) prepareFiles(session, items.map((_item, index) => index));
+      else updateShareControls(session);
     }
 
     function receive(value) {
       if (!job || !value || value.state === 'pending') return;
       const target = parsePostUrl(value.target?.url || '');
-      if (!target || !target.code || target.platform !== job.target.platform ||
+      if (!target || (value.state === 'done' && !target.code) || target.platform !== job.target.platform ||
           (job.target.code && job.target.code !== target.code)) return;
       clearJob(value.state === 'done');
       if (value.state === 'done') showResults({ ...value, target });
-      else showStatus('첨부 미디어를 찾지 못했습니다. 원본 게시물이 열리는지 확인하고 다시 시도하세요.', 'error');
+      else if (value.reason === 'login' || value.reason === 'private' || value.reason === 'unavailable') {
+        showStatus('원본 게시물을 열 수 없습니다. 같은 브라우저에서 로그인하고 비공개 게시물 열람 권한을 확인한 뒤 다시 시도하세요.', 'error');
+      } else showStatus('첨부 미디어를 찾지 못했습니다. 원본 게시물이 열리는지 확인하고 다시 시도하세요.', 'error');
     }
 
     form.addEventListener('submit', event => {
       event.preventDefault();
-      if (job || downloading) return;
+      if (job || sharing) return;
       const target = parsePostUrl(input.value);
       if (!target) {
         showStatus('인스타그램 또는 스레드의 게시물·릴스 공유 링크를 입력하세요.', 'error');
@@ -572,8 +781,9 @@
         receive(GM_getValue(key));
         if (!job || job.key !== key) return;
         clearJob(false);
-        showStatus('원본 확인 시간이 초과됐습니다. 열린 게시물이나 로그인 상태를 확인한 후 다시 시도하세요.', 'error');
+        showStatus('원본 확인 시간이 초과됐습니다. 같은 브라우저에서 게시물이 보이는지 확인하고 다시 시도하세요.', 'error');
       }, JOB_TIMEOUT);
+      clearFiles();
       results.hidden = true;
       grid.replaceChildren();
       setBusy(true);
@@ -591,11 +801,51 @@
       catch { input.focus(); showStatus('링크 입력란에 직접 붙여넣어 주세요.'); }
     });
     cancel.addEventListener('click', () => { clearJob(true); showStatus('검색을 취소했습니다.'); });
-    all.addEventListener('click', () => saveItems(currentItems.map((_item, index) => index)));
+    all.addEventListener('click', () => {
+      if (shareSession) shareItems(shareSession.entries.map((_entry, index) => index));
+    });
+    if (viewer) {
+      viewerClose.addEventListener('click', () => viewer.close());
+      viewerPrev.addEventListener('click', () => showViewerMedia(viewerIndex - 1));
+      viewerNext.addEventListener('click', () => showViewerMedia(viewerIndex + 1));
+      viewerShare.addEventListener('click', () => shareItems([viewerIndex]));
+      viewer.addEventListener('close', () => {
+        releaseViewerMedia();
+        viewerIndex = -1;
+        swipe = null;
+        if (viewerOrigin?.isConnected) viewerOrigin.focus({ preventScroll: true });
+        viewerOrigin = null;
+      });
+      viewer.addEventListener('keydown', event => {
+        if (event.target.localName === 'video') return;
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault();
+          showViewerMedia(viewerIndex + (event.key === 'ArrowLeft' ? -1 : 1));
+        }
+      });
+      viewerStage.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+        if (event.target.localName === 'video' && event.clientY > event.target.getBoundingClientRect().bottom - 64) return;
+        swipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      });
+      viewerStage.addEventListener('pointerup', event => {
+        if (swipe?.id !== event.pointerId) return;
+        const dx = event.clientX - swipe.x;
+        const dy = event.clientY - swipe.y;
+        swipe = null;
+        if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          showViewerMedia(viewerIndex + (dx < 0 ? 1 : -1));
+        }
+      });
+      viewerStage.addEventListener('pointercancel', () => { swipe = null; });
+    }
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && job) receive(GM_getValue(job.key));
     });
-    window.addEventListener('pagehide', () => clearJob(true));
+    window.addEventListener('pagehide', event => {
+      clearJob(true);
+      if (!event.persisted) clearFiles();
+    });
     document.getElementById('helper-setup').hidden = true;
     find.disabled = false;
     paste.disabled = false;
@@ -606,9 +856,20 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountDownloader, { once: true });
     else mountDownloader();
   } else {
-    const id = new URLSearchParams(location.hash.slice(1)).get(MARKER);
+    let id = new URLSearchParams(location.hash.slice(1)).get(MARKER);
+    if (!id) try { id = sessionStorage.getItem(SOURCE_JOB_KEY); } catch { /* 저장소가 제한된 경우 */ }
     if (!id || !/^[a-f0-9-]{36}$/i.test(id)) return;
     const job = GM_getValue(JOB_PREFIX + id);
-    if (job?.state === 'pending' && Date.now() - job.created < JOB_TIMEOUT) inspectSource(id, job);
+    if (job?.state !== 'pending' || Date.now() - job.created >= JOB_TIMEOUT) { clearSourceJob(); return; }
+    const target = parsePostUrl(location.href);
+    const instagram = /^(?:www\.)?instagram\.com$/.test(location.hostname);
+    if (instagram && job.target.platform === 'instagram' && /^\/accounts\/(?:login|onetap|signup)\b/.test(location.pathname)) {
+      clearSourceJob();
+      GM_setValue(JOB_PREFIX + id, { ...job, state: 'error', reason: 'login', items: [] });
+      return;
+    }
+    if (!target || target.platform !== job.target.platform || (job.target.code && job.target.code !== target.code)) return;
+    try { sessionStorage.setItem(SOURCE_JOB_KEY, id); } catch { /* 저장소가 제한된 경우 */ }
+    inspectSource(id, job);
   }
 }());

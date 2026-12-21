@@ -1,21 +1,26 @@
 const { readFileSync } = require('node:fs');
+const { File } = require('node:buffer');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
 const source = readFileSync('p/hidden-memo/tampermonkey/userscripts/social-media.user.js', 'utf8');
-const context = vm.createContext({ URL });
+const context = vm.createContext({ URL, File });
 const extraction = source.slice(source.indexOf('  function parsePostUrl('), source.indexOf('  function scanPagePayloads('));
 vm.runInContext(extraction, context);
+vm.runInContext(source.slice(source.indexOf('  const mediaFormats ='), source.indexOf('  function requestMediaFile(')), context);
 
 const image = 'https://scontent.cdninstagram.com/one.jpg';
 const largerImage = 'https://scontent.cdninstagram.com/one-large.jpg';
 const video = 'https://scontent.fbcdn.net/two.mp4';
 
-test('normalizes Instagram and Threads post links and rejects unrelated or deceptive domains', () => {
+test('normalizes post links while retaining Instagram share parameters and rejecting deceptive domains', () => {
   const instagram = context.parsePostUrl('공유 링크 https://instagram.com/reel/Abc_123/?igsh=tracking');
   assert.equal(instagram.code, 'Abc_123');
-  assert.equal(instagram.url, 'https://www.instagram.com/reel/Abc_123/');
+  assert.equal(instagram.url, 'https://www.instagram.com/reel/Abc_123/?igsh=tracking');
+  const privatePost = context.parsePostUrl('https://instagram.com/example/p/Def456/?img_index=3&igsh=shared');
+  assert.equal(privatePost.code, 'Def456');
+  assert.equal(privatePost.url, 'https://www.instagram.com/example/p/Def456/?igsh=shared');
   const threads = context.parsePostUrl('https://www.threads.net/@example/post/Def-456?xmt=tracking');
   assert.equal(threads.platform, 'threads');
   assert.equal(threads.url, 'https://www.threads.com/@example/post/Def-456');
@@ -78,4 +83,32 @@ test('parses prefixed GraphQL responses and nested JSON safely', () => {
   const result = context.findPostMedia(response, 'Target');
   assert.equal(result.items[0].url, video);
   assert.equal(context.parsePayload('<html>Login</html>'), null);
+});
+
+test('builds native share files with the original media type and matching extension', () => {
+  const target = { platform: 'instagram', code: 'Post' };
+  const photo = context.responseFile(target, { type: 'image', url: image }, 0, {
+    status: 200, response: new Blob(['fixture'], { type: 'image/png' })
+  });
+  assert.equal(photo.name, 'instagram-Post-01.png');
+  assert.equal(photo.type, 'image/png');
+  assert.equal(photo.size, 7);
+  const movie = context.responseFile(target, { type: 'video', url: video }, 1, {
+    status: 200, response: new Blob(['fixture'], { type: 'application/octet-stream' }),
+    responseHeaders: 'Content-Type: video/mp4\r\n'
+  });
+  assert.equal(movie.name, 'instagram-Post-02.mp4');
+  assert.equal(movie.type, 'video/mp4');
+});
+
+test('rejects login HTML, unexpected media types and incomplete HTTP responses before sharing', () => {
+  const target = { platform: 'threads', code: 'Post' };
+  const item = { type: 'video', url: video };
+  for (const response of [
+    { status: 200, response: new Blob(['login'], { type: 'text/html' }) },
+    { status: 200, response: new Blob(['photo'], { type: 'image/jpeg' }) },
+    { status: 206, response: new Blob(['partial'], { type: 'video/mp4' }) }
+  ]) {
+    assert.throws(() => context.responseFile(target, item, 0, response));
+  }
 });
