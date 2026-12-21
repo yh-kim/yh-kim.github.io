@@ -62,6 +62,29 @@ test('recognizes an individual story and pins a resolved shared link to its exac
   assert.equal(context.parsePostUrl('https://www.instagram.com/stories/highlights/12345/'), null);
 });
 
+test('retains a long private Instagram permalink while matching the underlying media identity', () => {
+  const code = 'DcBk1Rak2R8';
+  const fullCode = code + 'HCelaT-gGjaAjkorDf6FfuaZyqg0';
+  const fullUrl = `https://www.instagram.com/p/${fullCode}/?cnvx=shared`;
+  const target = context.parsePostUrl(fullUrl);
+  assert.equal(target.code, fullCode);
+  assert.equal(target.url, fullUrl);
+  assert.equal(context.mediaIdentifier(target), code);
+  assert.equal(context.matchesTarget(context.parsePostUrl(`https://instagram.com/p/${code}/`), target), true);
+  assert.equal(context.matchesTarget(context.parsePostUrl('https://instagram.com/p/DcBk1Rak2R9/'), target), false);
+  const payload = [
+    { code: 'DcBk1Rak2R9', display_url: 'https://scontent.cdninstagram.com/unrelated.jpg' },
+    { code, pk: context.shortcodeId(code), display_url: image }
+  ];
+  const result = context.findPostMedia(payload, fullCode, 'post', 'instagram');
+  assert.equal(result.complete, true);
+  assert.equal(result.items[0].url, image);
+  const file = context.responseFile(target, { type: 'image', url: image }, 0, {
+    status: 200, response: new Blob(['fixture'], { type: 'image/jpeg' })
+  });
+  assert.equal(file.name, 'instagram-DcBk1Rak2R8-01.jpg');
+});
+
 test('reads the requested story ID among other stories without choosing an adjacent item', () => {
   const requested = '4056215841875288070';
   const payload = { data: { reels_media: [{ items: [

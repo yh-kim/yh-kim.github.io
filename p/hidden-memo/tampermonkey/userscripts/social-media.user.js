@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         인스타그램 · 스레드 미디어 다운로드
 // @namespace    https://blog.pickth.com/
-// @version      1.2.1
+// @version      1.2.2
 // @description  히든메모에서 인스타그램·스레드 게시물의 이미지와 동영상 원본을 기기의 공유 메뉴로 전달합니다.
 // @match        https://blog.pickth.com/p/hidden-memo/social-media/*
 // @match        https://www.instagram.com/*
@@ -34,7 +34,7 @@
   const MARKER = 'pimi-media';
   const SOURCE_JOB_KEY = 'pimi.social-media.active-job';
   const SITE = 'blog.pickth.com';
-  const HELPER_VERSION = '1.2.1';
+  const HELPER_VERSION = '1.2.2';
 
   function parsePostUrl(input) {
     const match = String(input).trim().match(/https?:\/\/[^\s<>"']+/i);
@@ -46,7 +46,7 @@
     let platform, post, story;
     if (host === 'instagram.com') {
       platform = 'instagram';
-      post = url.pathname.match(/^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]{1,32})\/?$/);
+      post = url.pathname.match(/^\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]{1,128})\/?$/);
       story = url.pathname.match(/^\/stories\/(?!highlights\/)[\w.]+\/(\d{1,25})\/?$/);
       if (!post && !story && !/^\/share(?:\/(?:p|reels?))?\/[\w-]+\/?$/.test(url.pathname)) return null;
       url.hostname = 'www.instagram.com';
@@ -63,9 +63,17 @@
     return { platform, code: story?.[1] || post?.[1] || null, kind: story ? 'story' : post ? 'post' : 'share', url: url.href };
   }
 
+  function mediaIdentifier(target) {
+    const code = target?.code;
+    if (!code || target.platform !== 'instagram' || (target.kind || 'post') !== 'post') return code;
+    // 비공개 게시물의 공유 코드에는 28자 접미사가 붙을 수 있습니다.
+    // 원본 URL은 그대로 두고 이미 열람한 게시물의 데이터와 비교할 때만 미디어 코드를 사용합니다.
+    return code.match(/^([\w-]{1,11})[\w-]{28}$/)?.[1] || code;
+  }
+
   function matchesTarget(current, requested) {
     return current?.platform === requested.platform && (!requested.code ||
-      (current.code === requested.code && (current.kind || 'post') === (requested.kind || 'post')));
+      (mediaIdentifier(current) === mediaIdentifier(requested) && (current.kind || 'post') === (requested.kind || 'post')));
   }
 
   function mediaUrl(value) {
@@ -136,28 +144,31 @@
     return id.toString();
   }
 
-  function matchesPost(node, code, id, kind) {
-    if (!code || !node || typeof node !== 'object') return false;
-    if ([node.code, node.shortcode, node.short_code].includes(code)) return true;
+  function matchesPost(node, target, identifier, id) {
+    if (!target.code || !node || typeof node !== 'object') return false;
+    if ([node.code, node.shortcode, node.short_code].some(code => typeof code === 'string' &&
+        mediaIdentifier({ ...target, code }) === identifier)) return true;
     if ([node.pk, node.id, node.media_id, node.story_media_id].some(value => (typeof value === 'string' || Number.isSafeInteger(value)) &&
         String(value).split('_')[0] === id)) return true;
     if (!node.canonical_url && !node.permalink) return false;
     const candidate = parsePostUrl(node.canonical_url || node.permalink || '');
-    return candidate?.code === code && candidate.kind === kind;
+    return matchesTarget(candidate, target);
   }
 
-  function findPostMedia(payload, code, kind = 'post') {
+  function findPostMedia(payload, code, kind = 'post', platform = 'instagram') {
     let best = null;
     let expected = 0;
     if (!code) return null;
-    const id = kind === 'story' ? code : shortcodeId(code);
+    const target = { platform, kind, code };
+    const identifier = mediaIdentifier(target);
+    const id = kind === 'story' ? identifier : shortcodeId(identifier);
     const stack = [payload];
     const visited = new WeakSet();
     while (stack.length) {
       const value = stack.pop();
       if (!value || typeof value !== 'object' || visited.has(value)) continue;
       visited.add(value);
-      if (matchesPost(value, code, id, kind)) {
+      if (matchesPost(value, target, identifier, id)) {
         const found = postAttachments(value);
         expected = Math.max(expected, found.expected);
         if (found.items.length && (!best || found.items.length > best.items.length ||
@@ -250,11 +261,12 @@
   }
 
   function postLinkCode(link) {
-    try { return parsePostUrl(new URL(link.getAttribute('href'), location.href).href)?.code; } catch { return null; }
+    try { return mediaIdentifier(parsePostUrl(new URL(link.getAttribute('href'), location.href).href)); } catch { return null; }
   }
 
   function targetContainer(target) {
-    const links = [...document.querySelectorAll('a[href]')].filter(link => postLinkCode(link) === target.code);
+    const identifier = mediaIdentifier(target);
+    const links = [...document.querySelectorAll('a[href]')].filter(link => postLinkCode(link) === identifier);
     if (target.platform === 'instagram') {
       for (const link of links) {
         const article = link.closest('article, [role="article"], [role="dialog"]');
@@ -263,7 +275,7 @@
       const articles = [...document.querySelectorAll('article, [role="article"]')];
       if (articles.length === 1 && ![...articles[0].querySelectorAll('a[href]')].some(anchor => {
         const code = postLinkCode(anchor);
-        return code && code !== target.code;
+        return code && code !== identifier;
       })) return articles[0];
     }
     for (const link of links) {
@@ -272,7 +284,7 @@
       for (let parent = link.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
         const otherPosts = [...parent.querySelectorAll('a[href]')].some(anchor => {
           const code = postLinkCode(anchor);
-          return code && code !== target.code;
+          return code && code !== identifier;
         });
         if (otherPosts) break;
         if (parent.getBoundingClientRect().width >= 200 && domAttachments(parent).items.length) {
@@ -347,7 +359,8 @@
       if (/스토리가 사라지기 전에 확인해보세요|see (?:this|[^\n]+) story before it disappears/i.test(text)) return 'story-login';
       if (/스토리(?:가|를|은) (?:만료되었|더 이상 볼 수 없|사용할 수 없)|this story (?:isn't|is not|is no longer) available|story unavailable/i.test(text)) return 'story-unavailable';
     }
-    if (/^(?:this account is private\.?|이 계정은 비공개(?: 계정)?입니다\.?|비공개 계정입니다\.?)\s*$/im.test(text)) return 'private';
+    if (/^(?:this account is private\.?|이 계정은 비공개(?: 계정)?입니다\.?|비공개 (?:계정|프로필)입니다\.?)\s*$/im.test(text) ||
+        /팔로우하여 앱에서 이 게시물을 확인하세요|follow [^\n]+ to see this post/i.test(text)) return 'private';
     if (/^(?:(?:sorry, )?this page (?:isn't|is not) available\.?|this content (?:isn't|is not) available\.?|페이지를 사용할 수 없습니다\.?|죄송합니다\. 페이지를 사용할 수 없습니다\.?)\s*$/im.test(text)) return 'unavailable';
     return null;
   }
@@ -377,7 +390,7 @@
     const accept = payload => {
       resolveTarget();
       if (!target.code) return;
-      const found = findPostMedia(payload, target.code, target.kind);
+      const found = findPostMedia(payload, target.code, target.kind, target.platform);
       if (!found) return;
       expectedAttachments = Math.max(expectedAttachments, found.expected);
       if (found.items.length && (!best || found.items.length > best.items.length ||
@@ -488,7 +501,7 @@
     if (type === 'video/x-m4v') type = 'video/mp4';
     const extension = mediaFormats[type];
     if (!extension || !type.startsWith(item.type + '/')) throw new Error('invalid media format');
-    const name = `${target.platform}-${target.code}-${String(index + 1).padStart(2, '0')}.${extension}`;
+    const name = `${target.platform}-${mediaIdentifier(target)}-${String(index + 1).padStart(2, '0')}.${extension}`;
     return new File([blob], name, { type });
   }
 
