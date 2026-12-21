@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="html-document-listing" content="hidden">
+  <meta name="description" content="인스타그램과 스레드 게시물 이미지·동영상 다운로드">
+  <title>미디어 다운로드 · Memo</title>
+  <link rel="shortcut icon" href="/img/favicon.ico">
+  <link rel="stylesheet" href="../assets/memo.css">
+  <link rel="stylesheet" href="./app.css">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Pimi's Blog">
+  <meta property="og:title" content="미디어 다운로드 · Memo">
+  <meta property="og:description" content="인스타그램과 스레드 게시물 이미지·동영상 다운로드">
+  <meta property="og:url" content="https://blog.pickth.com/p/hidden-memo/social-media/">
+  <meta property="og:image" content="https://blog.pickth.com/img/og-image.png">
+  <meta property="og:image:secure_url" content="https://blog.pickth.com/img/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:image:alt" content="Pimi's Blog space icon">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="미디어 다운로드 · Memo">
+  <meta name="twitter:description" content="인스타그램과 스레드 게시물 이미지·동영상 다운로드">
+  <meta name="twitter:image" content="https://blog.pickth.com/img/og-image.png">
+</head>
+<body>
+  <div class="shell downloader-shell">
+    <header class="topbar">
+      <a class="brand" href="../" aria-label="메모로 이동">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>PIMI / MEMO</span>
+      </a>
+      <a class="home-link" href="/">홈으로 <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main>
+      <header class="detail-head">
+        <a class="back-button" href="../"><span aria-hidden="true">←</span> 메모</a>
+        <h1>미디어 다운로드</h1>
+        <p class="detail-copy">인스타그램 또는 스레드 게시물 링크에서 이미지와 동영상을 찾아 저장하세요.</p>
+      </header>
+
+      <section class="panel download-panel" aria-label="게시물 링크">
+        <form id="media-form">
+          <label class="url-label" for="post-url">게시물 링크</label>
+          <div class="input-row">
+            <input id="post-url" name="url" type="text" inputmode="url" autocomplete="off"
+              autocapitalize="none" spellcheck="false" placeholder="https://www.instagram.com/p/…" required>
+            <button id="find-media" class="action primary" type="submit" disabled>미디어 찾기</button>
+          </div>
+          <div class="input-actions">
+            <button id="paste-link" type="button" class="text-button" disabled>붙여넣기</button>
+            <button id="cancel-search" type="button" class="text-button" hidden>취소</button>
+          </div>
+        </form>
+        <div id="helper-setup" class="setup-note">
+          <div>
+            <strong>첫 사용 시 다운로드 도우미 설치</strong>
+            <p>Tampermonkey에 아래 스크립트를 설치한 뒤 이 페이지를 새로고침하세요.</p>
+          </div>
+          <div class="setup-actions">
+            <a class="action secondary" href="../tampermonkey/userscripts/social-media.user.js">스크립트 설치</a>
+            <a class="text-button" href="../tampermonkey/">Tampermonkey 메모에서 코드 복사</a>
+          </div>
+        </div>
+        <p id="media-status" class="status" role="status" aria-live="polite">다운로드 도우미 연결 대기 중</p>
+        <noscript><p class="status">JavaScript와 다운로드 도우미가 필요합니다.</p></noscript>
+      </section>
+
+      <section id="media-results" aria-labelledby="result-title" hidden>
+        <header class="results-header">
+          <div>
+            <h2 id="result-title">첨부 미디어 <span id="media-count"></span></h2>
+            <a id="source-link" target="_blank" rel="noopener noreferrer">원본 게시물 ↗</a>
+          </div>
+          <button id="download-all" class="action primary" type="button">전체 다운로드</button>
+        </header>
+        <div id="media-grid" class="media-grid"></div>
+      </section>
+      <p class="footnote">원본 게시물을 열어 볼 수 있는 브라우저에서 이용하세요. 로그인이 필요한 경우 원본 사이트에서 로그인한 뒤 다시 시도하세요.</p>
+    </main>
+  </div>
+</body>
+</html>

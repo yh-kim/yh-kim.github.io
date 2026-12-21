@@ -45,7 +45,7 @@
         </header>
 
         <div class="summary" aria-label="Tampermonkey 메모 요약">
-          <span><strong>4</strong> 스크립트</span>
+          <span><strong>5</strong> 스크립트</span>
           <span><strong>7</strong> 예약 사이트</span>
         </div>
 
@@ -76,6 +76,13 @@
             <h2>검정화면 시계 · 메모</h2>
             <p>검정 화면에 현재 시각과 로컬 저장 메모를 함께 표시합니다.</p>
             <span class="card-meta"><span>blackscreen.app</span><i aria-hidden="true"></i><span>정적 코드</span></span>
+          </button>
+
+          <button class="memo-card" type="button" data-open-note="social-media">
+            <span class="card-top"><span class="badge">미디어 저장</span><span class="arrow" aria-hidden="true">→</span></span>
+            <h2>인스타그램 · 스레드 다운로드</h2>
+            <p>히든메모의 다운로드 페이지에서 원본 게시물을 확인하고 첨부 미디어를 저장하는 도우미입니다.</p>
+            <span class="card-meta"><span>Instagram · Threads</span><i aria-hidden="true"></i><span>이미지·동영상</span></span>
           </button>
         </div>
       </section>
@@ -195,6 +202,26 @@
             <header class="code-toolbar">
               <div class="code-identity">
                 <strong id="blackscreen-code-title">blackscreen-clock.user.js</strong>
+                <span data-copy-help>코드를 불러오는 중입니다.</span>
+              </div>
+              <button class="copy-button" type="button" data-copy-button disabled>코드 복사</button>
+            </header>
+            <pre><code data-code-output></code></pre>
+          </section>
+        </div>
+      </section>
+
+      <section id="social-media-detail" data-note-view="social-media" hidden aria-labelledby="social-media-detail-title">
+        <header class="detail-head">
+          <button class="back-button" type="button" data-back-to-category><span aria-hidden="true">←</span> TAMPERMONKEY</button>
+          <h1 id="social-media-detail-title">인스타그램 · 스레드 다운로드</h1>
+          <p class="detail-copy">스크립트를 설치한 뒤 <a href="../social-media/">미디어 다운로드 페이지</a>에서 게시물 링크를 입력하세요.</p>
+        </header>
+        <div class="workspace static-workspace">
+          <section class="panel code-panel" data-script-panel data-script-source="/p/hidden-memo/tampermonkey/userscripts/social-media.user.js?v=1.0.0" aria-labelledby="social-media-code-title">
+            <header class="code-toolbar">
+              <div class="code-identity">
+                <strong id="social-media-code-title">social-media.user.js</strong>
                 <span data-copy-help>코드를 불러오는 중입니다.</span>
               </div>
               <button class="copy-button" type="button" data-copy-button disabled>코드 복사</button>

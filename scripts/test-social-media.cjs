@@ -1,0 +1,81 @@
+const { readFileSync } = require('node:fs');
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+
+const source = readFileSync('p/hidden-memo/tampermonkey/userscripts/social-media.user.js', 'utf8');
+const context = vm.createContext({ URL });
+const extraction = source.slice(source.indexOf('  function parsePostUrl('), source.indexOf('  function scanPagePayloads('));
+vm.runInContext(extraction, context);
+
+const image = 'https://scontent.cdninstagram.com/one.jpg';
+const largerImage = 'https://scontent.cdninstagram.com/one-large.jpg';
+const video = 'https://scontent.fbcdn.net/two.mp4';
+
+test('normalizes Instagram and Threads post links and rejects unrelated or deceptive domains', () => {
+  const instagram = context.parsePostUrl('공유 링크 https://instagram.com/reel/Abc_123/?igsh=tracking');
+  assert.equal(instagram.code, 'Abc_123');
+  assert.equal(instagram.url, 'https://www.instagram.com/reel/Abc_123/');
+  const threads = context.parsePostUrl('https://www.threads.net/@example/post/Def-456?xmt=tracking');
+  assert.equal(threads.platform, 'threads');
+  assert.equal(threads.url, 'https://www.threads.com/@example/post/Def-456');
+  assert.equal(context.parsePostUrl('https://instagram.com.evil.example/p/Abc/'), null);
+  assert.equal(context.parsePostUrl('https://instagram.com/example/'), null);
+  assert.equal(context.mediaUrl('https://cdninstagram.com.evil.example/file.jpg'), null);
+});
+
+test('selects the requested mixed carousel in order and the highest resolution versions', () => {
+  const payload = {
+    data: [
+      { code: 'Other', display_url: 'https://scontent.cdninstagram.com/unrelated.jpg' },
+      { code: 'Target', media_type: 8, carousel_media_count: 2, carousel_media: [
+        { media_type: 1, image_versions2: { candidates: [
+          { url: image, width: 200, height: 200 },
+          { url: largerImage, width: 1080, height: 1080 }
+        ] } },
+        { media_type: 2, video_versions: [{ url: video }], image_versions2: { candidates: [{ url: image }] } }
+      ] }
+    ]
+  };
+  const result = context.findPostMedia(payload, 'Target');
+  assert.equal(result.complete, true);
+  assert.deepEqual(Array.from(result.items, item => [item.type, item.url]), [
+    ['image', largerImage], ['video', video]
+  ]);
+  assert.equal(result.items[1].preview, image);
+  assert.equal(context.findPostMedia(payload, 'Missing'), null);
+});
+
+test('recognizes numeric media IDs and GraphQL sidecar children', () => {
+  const id = context.shortcodeId('Abc_123');
+  const result = context.findPostMedia({ data: {
+    id: id + '_123', __typename: 'GraphSidecar', edge_sidecar_to_children: { edges: [
+      { node: { display_url: image } },
+      { node: { is_video: true, video_url: video, display_url: image } }
+    ] }
+  } }, 'Abc_123');
+  assert.equal(result.complete, true);
+  assert.equal(result.items.length, 2);
+  assert.equal(result.items[1].type, 'video');
+});
+
+test('an album cover and a video poster cannot be reported as a complete download', () => {
+  const payload = [
+    { code: 'Target', media_type: 8, carousel_media_count: 3, display_url: image },
+    { code: 'Target', display_url: image }
+  ];
+  const cover = context.findPostMedia(payload, 'Target');
+  assert.equal(cover.complete, false);
+  assert.equal(cover.expected, 3);
+  const poster = context.findPostMedia({ code: 'Video', media_type: 2, display_url: image }, 'Video');
+  assert.equal(poster, null);
+});
+
+test('parses prefixed GraphQL responses and nested JSON safely', () => {
+  const response = context.parsePayload('for (;;);' + JSON.stringify({
+    serialized: JSON.stringify({ code: 'Target', video_url: video, is_video: true })
+  }));
+  const result = context.findPostMedia(response, 'Target');
+  assert.equal(result.items[0].url, video);
+  assert.equal(context.parsePayload('<html>Login</html>'), null);
+});
