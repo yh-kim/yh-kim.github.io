@@ -1063,6 +1063,40 @@
           !composerDoc.querySelector('details[data-fm-clean-comment-composer]') &&
           originalCommentText.value === '작성 중인 댓글');
 
+        const jumpDoc = await makeLayoutFrame(source, '베스트 댓글 이동', `
+          <div class="bd bd_mobile"><ul class="fdb_lst_ul tv tv_m">
+            <li class="fdb_itm tv_group" data-tvgroup="best">베스트 댓글 보기/접기</li>
+            <li class="fdb_itm tv_group" data-tvgroup="2">답글 더 보기</li>
+            <li class="fdb_itm comment_best" data-tv="best">
+              <div class="meta"><a class="icon-hit" href="#comment_51">BEST</a></div>
+              <div class="comment-content"><div class="xe_content"><strong>내용</strong><a href="#link">링크</a></div></div>
+              <div class="fdb_nav"><a class="findComment" href="#comment_51">댓글로<span> 가기</span></a></div>
+            </li>
+          </ul></div>`);
+        const jumpList = jumpDoc.querySelector('.fdb_lst_ul');
+        const jumpRow = jumpList.querySelector('.comment_best');
+        let jumps = 0, links = 0;
+        jumpList.addEventListener('click', event => {
+          event.preventDefault();
+          if (event.target.closest('.xe_content a')) links++;
+          else jumps++;
+        }, true);
+        record('베스트 댓글 접기 줄만 숨기고 베댓과 답글 더 보기 유지',
+          !visiblyRendered(jumpList.querySelector('[data-tvgroup="best"]')) &&
+          visiblyRendered(jumpList.querySelector('[data-tvgroup="2"]')) && visiblyRendered(jumpRow));
+        for (const selector of ['strong', '.icon-hit', '.xe_content a']) jumpRow.querySelector(selector).click();
+        const textSafe = jumps === 0 && links === 1;
+        const go = jumpRow.querySelector('.findComment');
+        go.querySelector('span').click();
+        record('본문과 BEST는 이동 없이 링크와 댓글로 가기만 동작', textSafe && visiblyRendered(go) && jumps === 1);
+        const focusRow = jumpRow.cloneNode(true);
+        const focusGo = focusRow.querySelector('.findComment');
+        focusGo.className = 'tv_focus_go';
+        jumpList.append(focusRow);
+        focusRow.querySelector('strong').click();
+        focusGo.click();
+        record('동적으로 추가한 대화 보기에서도 댓글로 가기 버튼만 이동', visiblyRendered(focusGo) && jumps === 2);
+
         const voteComment = (id, own = false, count = 2) => `
           <li id="comment_${id}" class="fdb_itm"><div class="meta"><a class="member_plate">댓글 작성자</a></div>
             <div class="comment-content">댓글 본문</div>

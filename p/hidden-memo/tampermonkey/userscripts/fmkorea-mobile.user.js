@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         FM코리아 모바일 정리
 // @namespace    https://blog.pickth.com/
-// @version      1.6.53
+// @version      1.6.54
 // @description  읽은 글 7일 기록, 이미지·동영상·X 게시물 표시 설정, 홈 버튼 드래그 이동, 저장·최근 방문 메뉴, 짧은 링크 복사, 본문·댓글 진행률, 광고·상단·댓글 정리
 // @match        *://m.fmkorea.com/*
 // @match        *://www.fmkorea.com/*
@@ -22,7 +22,7 @@
   const HOST_ID = 'fm-clean-controls';
   const MAIN_URL = 'https://www.fmkorea.com/';
   const DOUBLE_TAP_MS = 400;
-  const SCRIPT_VERSION = '1.6.53';
+  const SCRIPT_VERSION = '1.6.54';
   const READ_HISTORY_KEY = 'pimi.fmkorea.read-history.v1';
   const READ_HISTORY_AGE = 7 * 24 * 60 * 60 * 1000;
   const READ_LINK_SELECTOR = '.fm_best_widget .title > a[href], .bd_m_lst > li .rt_area h3 > a[href], .bd_lst td.title a[href]';
@@ -690,20 +690,20 @@
         display: flex !important; align-items: center; justify-content: flex-end; gap: 3px;
         margin: 0 0 4px !important; padding: 0 !important; line-height: 1 !important;
       }
-      ${commentItem}:not(:has(> .fdb_nav > .findComment)) { grid-template-columns: minmax(0, 1fr); }
-      ${commentNav}:not(:has(> .findComment)) { display: none !important; }
-      ${commentNav} a.findComment {
+      ${commentItem}:not(:has(> .fdb_nav > :is(.findComment, .tv_focus_go))) { grid-template-columns: minmax(0, 1fr); }
+      ${commentNav}:not(:has(> :is(.findComment, .tv_focus_go))) { display: none !important; }
+      ${commentNav} a:is(.findComment, .tv_focus_go) {
         position: static !important; float: none !important; top: auto !important; right: auto !important;
         display: inline-flex !important; align-items: center; justify-content: center; gap: 3px;
-        height: 24px !important; min-width: 30px; box-sizing: border-box !important;
+        height: 24px !important; width: auto !important; min-width: 30px; box-sizing: border-box !important;
         margin: 0 !important; padding: 0 6px !important; overflow: visible !important; white-space: nowrap;
         border: 1px solid var(--fm-clean-line) !important; border-radius: 999px !important;
         background: var(--fm-clean-raised) !important; color: var(--fm-clean-muted) !important;
         font: 500 10px/1 Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif !important;
         text-shadow: none !important; box-shadow: none !important; text-decoration: none !important;
       }
-      ${commentNav} a.findComment i { display: none !important; }
-      ${commentNav} a.findComment span { display: inline !important; }
+      ${commentNav} a:is(.findComment, .tv_focus_go) i { display: none !important; }
+      ${commentNav} a:is(.findComment, .tv_focus_go) span { display: inline !important; }
       ${root} .bd_lst :is(.title, .title a, .title a > span) { color: var(--fm-clean-title) !important; }
       ${root} .bd_lst td.title, ${root} .bd_lst td.title a {
         font-size: 13px !important; font-weight: 400 !important; line-height: 1.35 !important;
@@ -1031,10 +1031,13 @@
     // 본문과 댓글 사이의 도구 모음 전체만 접습니다. 댓글 목록·페이지 이동·입력은 별도 영역입니다.
     hideRule('footer', ['.rd > .rd_ft', '.rd > .rd_ft_nav', '.rd .m_rd_nav_side', '.rd .rd_body > .document_address']),
     hideRule('header', ['.fm-recent-visited .footer', '.fm-recent-visited .item.feature-disabled', '.bd > nav.fmkorea_navi:has(~ .main_recent)']),
-    hideRule('commentActions', ['.fdb_itm .fdb_nav > :not(.findComment)']),
+    hideRule('commentActions', ['.fdb_itm .fdb_nav > :not(.findComment, .tv_focus_go)']),
     hideRule('siteFooter', ['body > footer .cr', 'body > footer .crhome', '#footer']),
     cleanAppearance(),
     `
+      ${mobileUI} .fdb_lst_ul > .tv_group[data-tvgroup="best"] { display: none !important; }
+      ${mobileUI} .fdb_itm > .comment-content > .xe_content.tv_txt { cursor: text !important; }
+      ${mobileUI} .fdb_itm > .meta > a.icon-hit { cursor: default !important; }
       ${scope('appearance')}[data-fm-clean-boot="true"] { background: #fff !important; }
       @media (prefers-color-scheme: dark) {
         ${scope('appearance')}[data-fm-clean-boot="true"] { background: #1b1b1a !important; }
@@ -3461,7 +3464,26 @@
     } else if (!pending && !refreshFrame) refreshFrame = window.requestAnimationFrame(() => refresh(true));
   }
 
+  // 펨코는 목록에서는 BEST 링크를 대신 누르고, 대화 보기에서는 캡처 단계에서 바로 이동합니다.
+  function guardCommentJump(event) {
+    const target = event.target;
+    if (!(target instanceof Element) || !document.documentElement.matches(mobileUI)) return;
+    const item = target.closest('.fdb_itm');
+    if (!item) return;
+    if (target.closest('.meta > a.icon-hit')) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (!target.closest('.comment-content > .xe_content') ||
+        target.closest('a, button, input, textarea, select, label, img, video, audio, iframe, [onclick], .mejs__container')) return;
+    if (item.matches('[data-tv="best"], .comment_best') || item.querySelector(':scope > .meta > a.icon-hit')) {
+      event.stopPropagation();
+    }
+  }
+
   function start() {
+    document.addEventListener('click', guardCommentJump, true);
     booting = document.readyState === 'loading';
     // 초기 정리에 오류가 나거나 외부 스크립트가 늦어도 빈 화면에 머물지 않습니다.
     if (booting) window.setTimeout(finishBoot, 1500);
